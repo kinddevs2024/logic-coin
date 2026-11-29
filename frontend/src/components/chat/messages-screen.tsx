@@ -28,6 +28,7 @@ import { ProfileDrawer } from "@/components/profile-drawer";
 import { OfficialBadge } from "./official-badge";
 import { useDismissSearch } from "./use-dismiss-search";
 import { AppFrame } from "@/components/app-frame";
+import { useNavigationBarScroll } from "@/components/navigation-blur-target";
 import { AppText } from "@/components/app-text";
 import { LogoMark } from "@/components/logo";
 import { Avatar } from "@/components/avatar";
@@ -58,6 +59,7 @@ function DeferredConversationPane(props: ConversationPaneProps) {
   return <ConversationPane {...props} />;
 }
 export function MessagesScreen() {
+  const reportNavigationScroll = useNavigationBarScroll();
   const theme = useAppTheme(),
     c = useChatCopy(),
     router = useRouter(),
@@ -707,12 +709,17 @@ export function MessagesScreen() {
               {requestsQuery.isError ? <ChatAction title={c.retry} onPress={()=>void requestsQuery.refetch()} /> : null}
               {error ? <AppText accessibilityRole="alert" color={String(theme.danger)}>{error}</AppText> : null}
               {requestsQuery.data?.requests.length === 0 ? <AppText muted style={{padding:24,textAlign:"center"}}>{c.noRequests}</AppText> : null}
-              <FlatList showsVerticalScrollIndicator={false} data={requestsQuery.data?.requests ?? []} keyExtractor={person=>person.id} renderItem={({item:person})=><MotionEntrance style={{paddingVertical:12,gap:10}}>
+              <FlatList showsVerticalScrollIndicator={false} data={requestsQuery.data?.requests ?? []} keyExtractor={person=>person.id}
+                onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
+                scrollEventThrottle={reportNavigationScroll ? 48 : undefined}
+                renderItem={({item:person})=><MotionEntrance style={{paddingVertical:12,gap:10}}>
                 <Pressable onPress={()=>profile(person.id)} style={{flexDirection:"row",alignItems:"center",gap:12}}><Avatar userId={person.id} name={person.name} avatarUrl={person.avatarUrl} size={46}/><View style={{flex:1}}><AppText variant="label">{person.name}</AppText>{person.username ? <AppText muted>@{person.username}</AppText>:null}</View></Pressable>
                 <View style={{flexDirection:"row",gap:12}}><ChatAction title={c.acceptFriend} icon="checkmark" disabled={Boolean(requestBusy)} onPress={()=>void answerRequest(person.id,true)}/><ChatAction title={c.declineFriend} icon="close" disabled={Boolean(requestBusy)} onPress={()=>void answerRequest(person.id,false)}/></View>
               </MotionEntrance>} />
             </View> : null}
             <FlatList
+              onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
+              scrollEventThrottle={reportNavigationScroll ? 48 : undefined}
               style={
                 filter === "requests" && !searchOpen ? {display:"none"} : Platform.OS === "web"
                   ? ({
