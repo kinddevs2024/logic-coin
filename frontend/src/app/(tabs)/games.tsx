@@ -8,6 +8,7 @@ import { Fragment, memo, useCallback, useMemo, useState } from "react";
 import { FlatList, Image, Platform, Pressable, StyleSheet, View, type ListRenderItemInfo, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppFrame } from "@/components/app-frame";
+import { useNavigationBarScroll } from "@/components/navigation-blur-target";
 import { AppText } from "@/components/app-text";
 import { GameEconomyModal } from "@/components/game-economy";
 import { BottleThemes } from "@/games/bottle-flip/themes";
@@ -141,6 +142,7 @@ const catalogRowKey = (row: GameCatalogItem[]) => row[0].key;
 
 export default function GamesScreen() {
   const { language } = useTranslation();
+  const reportNavigationScroll = useNavigationBarScroll();
   const { isTablet, isDesktop } = useResponsiveLayout();
   const accessToken = useAppStore((state) => state.accessToken);
   const authMode = useAppStore((state) => state.authMode);
@@ -181,6 +183,8 @@ export default function GamesScreen() {
     <>
       <FlatList
         role="main"
+        onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
+        scrollEventThrottle={reportNavigationScroll ? 48 : undefined}
         style={styles.list}
         contentContainerStyle={contentContainerStyle}
         data={rows}

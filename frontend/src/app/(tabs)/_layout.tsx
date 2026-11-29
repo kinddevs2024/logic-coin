@@ -13,6 +13,7 @@ import {
   useState,
   type ComponentProps,
   type KeyboardEvent,
+  type PropsWithChildren,
 } from "react";
 import {
   Platform,
@@ -39,11 +40,13 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import { createStore } from "zustand";
 
+import { AndroidTabBar, type FoldedTabs } from "@/components/android-tab-bar";
 import { AppText } from "@/components/app-text";
 import { GlassSurface } from "@/components/glass-surface";
 import { NavigationGlass } from "@/components/navigation-glass";
-import { NavigationBlurScene } from "@/components/navigation-blur-target";
+import { NavigationBarScrollContext, NavigationBlurScene, useAndroidNavigationReducedMotion } from "@/components/navigation-blur-target";
 import { radii } from "@/constants/theme";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
@@ -54,6 +57,14 @@ import { useAppStore } from "@/store/app-store";
 type LogicTabBarProps = Parameters<
   NonNullable<ComponentProps<typeof Tabs>["tabBar"]>
 >[0];
+type ScreenLayout = NonNullable<ComponentProps<typeof Tabs>["screenLayout"]>;
+const screenOptions: NonNullable<ComponentProps<typeof Tabs>["screenOptions"]> = {
+  headerShown: false,
+  freezeOnBlur: Platform.OS !== "web",
+  animation: Platform.OS === "android" ? "none" : Platform.OS === "web" ? "fade" : "shift",
+  tabBarHideOnKeyboard: true,
+  sceneStyle: { backgroundColor: "transparent" },
+};
 
 const tabLensSpring = { damping: 19, stiffness: 190, mass: 0.72, overshootClamping: false };
 
@@ -476,16 +487,32 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
 
 export default function TabsLayout() {
   const router = useRouter();
+  const { isTablet } = useResponsiveLayout();
+  const useHandsetBar = Platform.OS === "android" && !isTablet;
+  const reducedMotion = useAndroidNavigationReducedMotion(useHandsetBar);
+  const [foldedTabs] = useState(() => createStore<Record<string, boolean>>(() => ({})));
+  const tabBar = useCallback((props: LogicTabBarProps) => useHandsetBar
+    ? <AndroidTabBar {...props} foldedTabs={foldedTabs} reducedMotion={reducedMotion} />
+    : <LogicTabBar {...props} />, [foldedTabs, reducedMotion, useHandsetBar]);
+  const screenLayout = useCallback<ScreenLayout>(({ children, route }) => (
+    <NavigationBlurScene fadeOnFocus={useHandsetBar} reducedMotion={useHandsetBar ? reducedMotion : undefined}>
+      <TabScrollContext foldedTabs={useHandsetBar && tabMeta[route.name] ? foldedTabs : null} routeKey={route.key}>
+        {children}
+      </TabScrollContext>
+    </NavigationBlurScene>
+  ), [foldedTabs, reducedMotion, useHandsetBar]);
   const hydrated = useAppStore((state) => state.hydrated);
   const authMode = useAppStore((state) => state.authMode);
   const accessToken = useAppStore((state) => state.accessToken);
-  const user = useAppStore((state) => state.user);
+  const userId = useAppStore((state) => state.user.id);
+  const role = useAppStore((state) => state.user.role);
+  const countryCode = useAppStore((state) => state.user.countryCode);
   const postAuthLanguageUserId = useAppStore((state) => state.postAuthLanguageUserId);
   const syncBootstrap = useAppStore((state) => state.syncBootstrap);
   const logout = useAppStore((state) => state.logout);
   const bootstrap = useQuery({
     queryKey: ["bootstrap", accessToken],
-    enabled: authMode === "authenticated" && Boolean(accessToken) && (user.role === "admin" || Boolean(user.countryCode)),
+    enabled: authMode === "authenticated" && Boolean(accessToken) && (role === "admin" || Boolean(countryCode)),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -518,22 +545,12 @@ export default function TabsLayout() {
   if (authMode !== "authenticated" || !accessToken) {
     return <Redirect href="/login" />;
   }
-  if (user.role !== "admin" && !user.countryCode) {
-    return <Redirect href={postAuthLanguageUserId === user.id ? "/country" : "/language"} />;
+  if (role !== "admin" && !countryCode) {
+    return <Redirect href={postAuthLanguageUserId === userId ? "/country" : "/language"} />;
   }
 
   return (
-    <Tabs
-      tabBar={(props) => <LogicTabBar {...props} />}
-      screenLayout={({ children }) => <NavigationBlurScene>{children}</NavigationBlurScene>}
-      screenOptions={{
-        headerShown: false,
-        freezeOnBlur: Platform.OS !== "web",
-        animation: Platform.OS === "android" ? "none" : Platform.OS === "web" ? "fade" : "shift",
-        tabBarHideOnKeyboard: true,
-        sceneStyle: { backgroundColor: "transparent" },
-      }}
-    >
+    <Tabs tabBar={tabBar} screenLayout={screenLayout} screenOptions={screenOptions}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="challenges" />
       <Tabs.Screen name="games" />
@@ -543,6 +560,18 @@ export default function TabsLayout() {
       <Tabs.Screen name="bonuses" options={{ href: null }} />
     </Tabs>
   );
+}
+
+function TabScrollContext({ foldedTabs, routeKey, children }: PropsWithChildren<{
+  foldedTabs: FoldedTabs | null;
+  routeKey: string;
+}>) {
+  const onScroll = useCallback((offset: number) => {
+    if (!foldedTabs) return;
+    const folded = offset > 12;
+    foldedTabs.setState(values => Boolean(values[routeKey]) === folded ? values : { ...values, [routeKey]: folded }, true);
+  }, [foldedTabs, routeKey]);
+  return <NavigationBarScrollContext.Provider value={foldedTabs ? onScroll : null}>{children}</NavigationBarScrollContext.Provider>;
 }
 
 const styles = StyleSheet.create({
