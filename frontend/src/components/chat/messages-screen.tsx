@@ -28,7 +28,7 @@ import { ProfileDrawer } from "@/components/profile-drawer";
 import { OfficialBadge } from "./official-badge";
 import { useDismissSearch } from "./use-dismiss-search";
 import { AppFrame } from "@/components/app-frame";
-import { useNavigationBarScroll } from "@/components/navigation-blur-target";
+import { useNavigationBarScroll, useTabScrollReset } from "@/components/navigation-blur-target";
 import { AppText } from "@/components/app-text";
 import { LogoMark } from "@/components/logo";
 import { Avatar } from "@/components/avatar";
@@ -51,6 +51,7 @@ const nativeChatEntrance = FadeInRight.duration(165).withInitialValues({
 const nativeChatExit = FadeOutRight.duration(155);
 
 type ConversationPaneProps = ComponentProps<typeof import("./conversation-pane").ConversationPane>;
+type FriendRequest = Awaited<ReturnType<typeof chatApi.friendRequests>>["requests"][number];
 function loadConversationPane() {
   return require("./conversation-pane") as typeof import("./conversation-pane");
 }
@@ -130,6 +131,18 @@ export function MessagesScreen() {
     [creating, setCreating] = useState<
       "menu" | "direct" | "group" | "channel" | null
     >(null);
+  const roomsList = useRef<FlatList<ChatRoom>>(null);
+  const requestsList = useRef<FlatList<FriendRequest>>(null);
+  const showingRequests = filter === "requests" && !searchOpen;
+  const resetInbox = useCallback(() => {
+    if (chatOpen && !isDesktop) return true;
+    const list = showingRequests ? requestsList.current : roomsList.current;
+    if (!list || (Platform.OS !== "web" && !list.getNativeScrollRef())) return false;
+    list.scrollToOffset({ offset: 0, animated: false });
+    reportNavigationScroll?.(0);
+    return true;
+  }, [chatOpen, isDesktop, reportNavigationScroll, showingRequests]);
+  useTabScrollReset(resetInbox);
   const [folderMotion] = useState(() => new Animated.Value(1));
   const [folderBounds, setFolderBounds] = useState<Record<string, {x:number;y:number;width:number;height:number}>>({});
   const [folderIndicator] = useState(() => ({x:new Animated.Value(0),y:new Animated.Value(0),width:new Animated.Value(0),height:new Animated.Value(0)}));
@@ -704,12 +717,12 @@ export function MessagesScreen() {
               {...(Platform.OS !== "web" ? folderSwipe.panHandlers : {})}
               {...wheelProps}
               style={{flex:1,minHeight:0,opacity:folderMotion,transform:[{translateX:folderMotion.interpolate({inputRange:[0,1],outputRange:[14,0]})}]}}>
-            {filter === "requests" && !searchOpen ? <View style={{flex:1, paddingHorizontal:16}}>
+            {showingRequests ? <View style={{flex:1, paddingHorizontal:16}}>
               {requestsQuery.isPending ? <ActivityIndicator color={String(theme.primary)} /> : null}
               {requestsQuery.isError ? <ChatAction title={c.retry} onPress={()=>void requestsQuery.refetch()} /> : null}
               {error ? <AppText accessibilityRole="alert" color={String(theme.danger)}>{error}</AppText> : null}
               {requestsQuery.data?.requests.length === 0 ? <AppText muted style={{padding:24,textAlign:"center"}}>{c.noRequests}</AppText> : null}
-              <FlatList showsVerticalScrollIndicator={false} data={requestsQuery.data?.requests ?? []} keyExtractor={person=>person.id}
+              <FlatList ref={requestsList} showsVerticalScrollIndicator={false} data={requestsQuery.data?.requests ?? []} keyExtractor={person=>person.id}
                 onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
                 scrollEventThrottle={reportNavigationScroll ? 48 : undefined}
                 renderItem={({item:person})=><MotionEntrance style={{paddingVertical:12,gap:10}}>
@@ -718,10 +731,11 @@ export function MessagesScreen() {
               </MotionEntrance>} />
             </View> : null}
             <FlatList
+              ref={roomsList}
               onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
               scrollEventThrottle={reportNavigationScroll ? 48 : undefined}
               style={
-                filter === "requests" && !searchOpen ? {display:"none"} : Platform.OS === "web"
+                showingRequests ? {display:"none"} : Platform.OS === "web"
                   ? ({
                       maskImage:
                         "linear-gradient(to bottom, transparent 0px, black 24px)",
@@ -733,7 +747,7 @@ export function MessagesScreen() {
               showsVerticalScrollIndicator={false}
               fadingEdgeLength={Platform.OS === "android" ? { start: 24, end: 0 } : undefined}
               initialNumToRender={6} maxToRenderPerBatch={5} windowSize={7}
-              data={filter === "requests" && !searchOpen ? [] : shown}
+              data={showingRequests ? [] : shown}
               keyExtractor={(room) => room.id}
               contentContainerStyle={{
                 paddingTop: 12,

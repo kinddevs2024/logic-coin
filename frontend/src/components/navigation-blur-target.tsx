@@ -1,6 +1,6 @@
 import { BlurTargetView } from "expo-blur";
 import { useNavigation } from "expo-router";
-import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState, type PropsWithChildren } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, type View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
@@ -8,9 +8,50 @@ import { GlassBlurTargetContext, ScreenBlurTargetContext } from "@/components/gl
 import { useAppTheme } from "@/hooks/use-app-theme";
 
 export const NavigationBarScrollContext = createContext<((offset: number) => void) | null>(null);
+export const TabScrollResetContext = createContext<number | null>(null);
 
 export function useNavigationBarScroll() {
   return useContext(NavigationBarScrollContext);
+}
+
+export function useTabScrollReset(reset: () => boolean, enabled = true) {
+  const request = useContext(TabScrollResetContext);
+  const navigation = useNavigation();
+  const handledRequest = useRef<number | null>(null);
+  const resetCurrentView = useEffectEvent(reset);
+
+  useEffect(() => {
+    if (!enabled || request === null || handledRequest.current === request) return;
+
+    let frame: number | null = null;
+    const cancel = () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+    };
+    const schedule = () => {
+      if (frame !== null || handledRequest.current === request || !navigation.isFocused()) return;
+      let attemptsLeft = 6;
+      const resetWhenReady = () => {
+        frame = null;
+        if (!navigation.isFocused() || handledRequest.current === request) return;
+        if (resetCurrentView()) handledRequest.current = request;
+        else if (--attemptsLeft > 0) frame = requestAnimationFrame(resetWhenReady);
+      };
+      // Allow the screen to reattach and lay out its scroll view after unfreezing.
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(resetWhenReady); });
+    };
+    const removeFocus = navigation.addListener("focus", schedule);
+    const removeBlur = navigation.addListener("blur", () => {
+      handledRequest.current = request;
+      cancel();
+    });
+    schedule();
+    return () => {
+      cancel();
+      removeFocus();
+      removeBlur();
+    };
+  }, [enabled, navigation, request]);
 }
 
 export function useAndroidNavigationReducedMotion(enabled: boolean) {

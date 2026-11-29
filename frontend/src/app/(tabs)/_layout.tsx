@@ -8,6 +8,7 @@ import { Link, Redirect, Tabs, useRouter, useGlobalSearchParams } from "expo-rou
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -40,13 +41,13 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { createStore } from "zustand";
+import { createStore, useStore, type StoreApi } from "zustand";
 
 import { AndroidTabBar, type FoldedTabs } from "@/components/android-tab-bar";
 import { AppText } from "@/components/app-text";
 import { GlassSurface } from "@/components/glass-surface";
 import { NavigationGlass } from "@/components/navigation-glass";
-import { NavigationBarScrollContext, NavigationBlurScene, useAndroidNavigationReducedMotion } from "@/components/navigation-blur-target";
+import { NavigationBarScrollContext, NavigationBlurScene, TabScrollResetContext, useAndroidNavigationReducedMotion } from "@/components/navigation-blur-target";
 import { radii } from "@/constants/theme";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
@@ -58,6 +59,7 @@ type LogicTabBarProps = Parameters<
   NonNullable<ComponentProps<typeof Tabs>["tabBar"]>
 >[0];
 type ScreenLayout = NonNullable<ComponentProps<typeof Tabs>["screenLayout"]>;
+type TabArrival = { lastTab: string | null; resetTab: string | null; generation: number };
 const screenOptions: NonNullable<ComponentProps<typeof Tabs>["screenOptions"]> = {
   headerShown: false,
   freezeOnBlur: Platform.OS !== "web",
@@ -491,16 +493,31 @@ export default function TabsLayout() {
   const useHandsetBar = Platform.OS === "android" && !isTablet;
   const reducedMotion = useAndroidNavigationReducedMotion(useHandsetBar);
   const [foldedTabs] = useState(() => createStore<Record<string, boolean>>(() => ({})));
-  const tabBar = useCallback((props: LogicTabBarProps) => useHandsetBar
-    ? <AndroidTabBar {...props} foldedTabs={foldedTabs} reducedMotion={reducedMotion} />
-    : <LogicTabBar {...props} />, [foldedTabs, reducedMotion, useHandsetBar]);
+  const [tabArrival] = useState(() => createStore<TabArrival>(() => ({
+    lastTab: null, resetTab: null, generation: 0,
+  })));
+  const tabBar = useCallback((props: LogicTabBarProps) => {
+    const active = props.state.routes[props.state.index];
+    return (
+      <>
+        <TabArrivalObserver tabArrival={tabArrival} tabKey={tabMeta[active?.name] ? active.key : null} />
+        {useHandsetBar
+          ? <AndroidTabBar {...props} foldedTabs={foldedTabs} reducedMotion={reducedMotion} />
+          : <LogicTabBar {...props} />}
+      </>
+    );
+  }, [foldedTabs, reducedMotion, tabArrival, useHandsetBar]);
   const screenLayout = useCallback<ScreenLayout>(({ children, route }) => (
     <NavigationBlurScene fadeOnFocus={useHandsetBar} reducedMotion={useHandsetBar ? reducedMotion : undefined}>
-      <TabScrollContext foldedTabs={useHandsetBar && tabMeta[route.name] ? foldedTabs : null} routeKey={route.key}>
+      <TabScrollContext
+        foldedTabs={useHandsetBar && tabMeta[route.name] ? foldedTabs : null}
+        tabArrival={tabArrival}
+        routeKey={route.key}
+      >
         {children}
       </TabScrollContext>
     </NavigationBlurScene>
-  ), [foldedTabs, reducedMotion, useHandsetBar]);
+  ), [foldedTabs, reducedMotion, tabArrival, useHandsetBar]);
   const hydrated = useAppStore((state) => state.hydrated);
   const authMode = useAppStore((state) => state.authMode);
   const accessToken = useAppStore((state) => state.accessToken);
@@ -562,16 +579,37 @@ export default function TabsLayout() {
   );
 }
 
-function TabScrollContext({ foldedTabs, routeKey, children }: PropsWithChildren<{
+function TabArrivalObserver({ tabArrival, tabKey }: { tabArrival: StoreApi<TabArrival>; tabKey: string | null }) {
+  useLayoutEffect(() => {
+    tabArrival.setState(current => {
+      if (tabKey === null) return current.resetTab === null ? current : { ...current, resetTab: null };
+      if (tabKey === current.lastTab) return current;
+      return {
+        lastTab: tabKey,
+        resetTab: current.lastTab === null ? null : tabKey,
+        generation: current.generation + 1,
+      };
+    }, true);
+  }, [tabArrival, tabKey]);
+  return null;
+}
+
+function TabScrollContext({ foldedTabs, tabArrival, routeKey, children }: PropsWithChildren<{
   foldedTabs: FoldedTabs | null;
+  tabArrival: StoreApi<TabArrival>;
   routeKey: string;
 }>) {
+  const resetGeneration = useStore(tabArrival, arrival => arrival.resetTab === routeKey ? arrival.generation : null);
   const onScroll = useCallback((offset: number) => {
     if (!foldedTabs) return;
     const folded = offset > 12;
     foldedTabs.setState(values => Boolean(values[routeKey]) === folded ? values : { ...values, [routeKey]: folded }, true);
   }, [foldedTabs, routeKey]);
-  return <NavigationBarScrollContext.Provider value={foldedTabs ? onScroll : null}>{children}</NavigationBarScrollContext.Provider>;
+  return (
+    <TabScrollResetContext.Provider value={resetGeneration}>
+      <NavigationBarScrollContext.Provider value={foldedTabs ? onScroll : null}>{children}</NavigationBarScrollContext.Provider>
+    </TabScrollResetContext.Provider>
+  );
 }
 
 const styles = StyleSheet.create({

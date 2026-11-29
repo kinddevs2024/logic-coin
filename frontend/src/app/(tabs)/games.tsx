@@ -4,11 +4,11 @@ import { isGameVisible } from "@/constants/game-availability";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { Fragment, memo, useCallback, useMemo, useState } from "react";
+import { Fragment, memo, useCallback, useMemo, useRef, useState } from "react";
 import { FlatList, Image, Platform, Pressable, StyleSheet, View, type ListRenderItemInfo, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppFrame } from "@/components/app-frame";
-import { useNavigationBarScroll } from "@/components/navigation-blur-target";
+import { useNavigationBarScroll, useTabScrollReset } from "@/components/navigation-blur-target";
 import { AppText } from "@/components/app-text";
 import { GameEconomyModal } from "@/components/game-economy";
 import { BottleThemes } from "@/games/bottle-flip/themes";
@@ -143,6 +143,15 @@ const catalogRowKey = (row: GameCatalogItem[]) => row[0].key;
 export default function GamesScreen() {
   const { language } = useTranslation();
   const reportNavigationScroll = useNavigationBarScroll();
+  const nativeCatalog = useRef<FlatList<GameCatalogItem[]>>(null);
+  const resetCatalog = useCallback(() => {
+    const list = nativeCatalog.current;
+    if (!list?.getNativeScrollRef()) return false;
+    list.scrollToOffset({ offset: 0, animated: false });
+    reportNavigationScroll?.(0);
+    return true;
+  }, [reportNavigationScroll]);
+  useTabScrollReset(resetCatalog, Platform.OS === "android");
   const { isTablet, isDesktop } = useResponsiveLayout();
   const accessToken = useAppStore((state) => state.accessToken);
   const authMode = useAppStore((state) => state.authMode);
@@ -182,6 +191,7 @@ export default function GamesScreen() {
   const renderNativeCatalog = (contentContainerStyle: StyleProp<ViewStyle>) => (
     <>
       <FlatList
+        ref={nativeCatalog}
         role="main"
         onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
         scrollEventThrottle={reportNavigationScroll ? 48 : undefined}

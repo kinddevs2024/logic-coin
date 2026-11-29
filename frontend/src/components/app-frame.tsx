@@ -21,7 +21,7 @@ import Reanimated, {
 } from "react-native-reanimated";
 
 import { GlassBlurTargetContext } from "@/components/glass-blur-target";
-import { useNavigationBarScroll } from "@/components/navigation-blur-target";
+import { useNavigationBarScroll, useTabScrollReset } from "@/components/navigation-blur-target";
 import { AndroidSoftGlow } from "@/components/android-soft-glow";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
@@ -218,6 +218,15 @@ export function AppFrame({
   const theme = useAppTheme();
   const { isDesktop, isTablet } = useResponsiveLayout();
   const reportNavigationScroll = useNavigationBarScroll();
+  const ownScrollRef = useRef<ScrollView | null>(null);
+  const scrollTarget = scrollRef ?? ownScrollRef;
+  useTabScrollReset(() => {
+    const target = scrollTarget.current;
+    if (!target || (Platform.OS !== "web" && !target.getNativeScrollRef())) return false;
+    target.scrollTo({ x: 0, y: 0, animated: false });
+    reportNavigationScroll?.(0);
+    return true;
+  }, scroll && !renderScrollContent);
   const blurTarget = useRef<View | null>(null);
   const [fixedHeaderHeight, setFixedHeaderHeight] = useState(0);
   const content = [
@@ -267,7 +276,7 @@ export function AppFrame({
         scrollProps?.onScroll?.(event);
       } : scrollProps?.onScroll}
       scrollEventThrottle={reportNavigationScroll ? scrollProps?.scrollEventThrottle ?? 48 : scrollProps?.scrollEventThrottle}
-      ref={scrollRef}
+      ref={scrollTarget}
       role="main"
       style={styles.scroll}
       contentContainerStyle={scrollContent}
