@@ -72,9 +72,9 @@ export function AndroidTabBar({ state, navigation, foldedTabs, reducedMotion }: 
   }, []);
 
   useEffect(() => {
-    committed.value = activeIndex;
-    position.value = reducedMotion || folded ? activeIndex : withTiming(activeIndex, settle);
-    pressed.value = 0;
+    committed.set(activeIndex);
+    position.set(reducedMotion || folded ? activeIndex : withTiming(activeIndex, settle));
+    pressed.set(0);
   }, [activeIndex, committed, folded, position, pressed, reducedMotion]);
 
   useEffect(() => {
@@ -82,8 +82,8 @@ export function AndroidTabBar({ state, navigation, foldedTabs, reducedMotion }: 
       windowFocused.current = focused;
       cancelAnimation(position);
       cancelAnimation(pressed);
-      position.value = committed.value;
-      pressed.value = 0;
+      position.set(committed.get());
+      pressed.set(0);
     };
     const focus = AppState.addEventListener("focus", () => sync(true));
     const blur = AppState.addEventListener("blur", () => sync(false));
@@ -100,7 +100,8 @@ export function AndroidTabBar({ state, navigation, foldedTabs, reducedMotion }: 
       navigation.navigate(destination.name, destination.params);
       return;
     }
-    position.value = reducedMotion ? committed.value : withTiming(committed.value, settle);
+    const current = committed.get();
+    position.set(reducedMotion ? current : withTiming(current, settle));
   }, [committed, navigation, position, reducedMotion]);
 
   const routeKeys = useMemo(() => routes.map(item => item.key), [routes]);
@@ -113,10 +114,10 @@ export function AndroidTabBar({ state, navigation, foldedTabs, reducedMotion }: 
     .activeOffsetX([-9, 9]).failOffsetY([-18, 18]).maxPointers(1)
     .onStart(() => {
       cancelAnimation(position);
-      pressed.value = reducedMotion ? 0 : withTiming(1, { duration: 85 });
+      pressed.set(reducedMotion ? 0 : withTiming(1, { duration: 85 }));
     })
     .onChange(event => {
-      const current = position.value;
+      const current = position.get();
       const delta = direction * event.changeX / slotWidth;
       const last = routeCount - 1;
       const limit = 12 / slotWidth;
@@ -126,21 +127,23 @@ export function AndroidTabBar({ state, navigation, foldedTabs, reducedMotion }: 
       // the bar responds immediately even after the picker reached its edge.
       const remaining = delta < 0 ? Math.min(0, edge - current) : Math.max(0, edge - current);
       const next = outward ? current + remaining + (delta - remaining) * 0.3 : current + delta;
-      position.value = Math.max(-limit, Math.min(last + limit, next));
+      position.set(Math.max(-limit, Math.min(last + limit, next)));
     })
-    .onEnd((_, success) => {
-      if (success) runOnJS(selectIndex)(Math.max(0, Math.min(routeCount - 1, Math.round(position.value))));
-    })
+    // eslint-disable-next-line react-hooks/refs -- Gesture release calls the JS handler outside render.
+    .onEnd((_, success) => { if (success) runOnJS(selectIndex)(Math.max(0, Math.min(routeCount - 1, Math.round(position.get())))); })
     .onFinalize((_, success) => {
-      if (!success) position.value = reducedMotion ? committed.value : withTiming(committed.value, settle);
-      pressed.value = reducedMotion ? 0 : withTiming(0, settle);
+      if (!success) {
+        const current = committed.get();
+        position.set(reducedMotion ? current : withTiming(current, settle));
+      }
+      pressed.set(reducedMotion ? 0 : withTiming(0, settle));
     }), [committed, folded, position, pressed, reducedMotion, routeCount, selectIndex, slotWidth]);
 
   const selectorStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: direction * position.value * slotWidth },
-      { scaleX: 1.08 + pressed.value * 0.08 },
-      { scaleY: 1.20 + pressed.value * 0.08 },
+      { translateX: direction * position.get() * slotWidth },
+      { scaleX: 1.08 + pressed.get() * 0.08 },
+      { scaleY: 1.20 + pressed.get() * 0.08 },
     ],
   }));
 
