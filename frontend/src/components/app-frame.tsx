@@ -12,7 +12,7 @@ import {
   type ScrollViewProps,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { memo, useEffect, useRef, useState, type PropsWithChildren, type ReactNode, type RefObject } from "react";
 import Reanimated, {
   FadeInDown,
@@ -184,6 +184,8 @@ function DriftingOrbs({ isDesktop }: { isDesktop: boolean }) {
 type AppFrameProps = PropsWithChildren<{
   scroll?: boolean;
   fixedHeader?: ReactNode;
+  /** Let fixed-header Android screens scroll decorative content behind the hidden status area. */
+  scrollBehindStatusBar?: boolean;
   contentStyle?: ViewStyle;
   scrollProps?: ScrollViewProps;
   scrollRef?: RefObject<ScrollView | null>;
@@ -200,6 +202,7 @@ type AppFrameProps = PropsWithChildren<{
 export function AppFrame({
   children,
   fixedHeader,
+  scrollBehindStatusBar = false,
   scroll = true,
   contentStyle,
   scrollProps,
@@ -216,6 +219,9 @@ export function AppFrame({
   const swipeHandlers = useTabSwipe({ disabled: swipesDisabled, onOpenProfile, onRefresh: onSwipeRefresh });
   const wheelRootRef = useDesktopTabWheel({ disabled: swipesDisabled });
   const theme = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const fullHeightScroll = Platform.OS === "android" && scrollBehindStatusBar && Boolean(fixedHeader);
+  const scrollTopInset = fullHeightScroll ? insets.top : 0;
   const { isDesktop, isTablet } = useResponsiveLayout();
   const reportNavigationScroll = useNavigationBarScroll();
   const ownScrollRef = useRef<ScrollView | null>(null);
@@ -256,6 +262,7 @@ export function AppFrame({
   const header = fixedHeader ? (
     <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} testID="app-fixed-header-layer" style={[
       styles.fixedHeaderLayer,
+      fullHeightScroll && { top: scrollTopInset },
       desktopNavigationInset && isDesktop && { left: 130 },
     ]}>
       <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} onLayout={event => setFixedHeaderHeight(event.nativeEvent.layout.height)}
@@ -265,7 +272,9 @@ export function AppFrame({
     </View>
   ) : null;
   const topFade = null;
-  const scrollContent = fixedHeader ? [content, { paddingTop: fixedHeaderHeight }] : content;
+  // Keep the first content at the same resting position, but let decorative
+  // pixels scroll through the display-cutout area beneath the fixed safe header.
+  const scrollContent = fixedHeader ? [content, { paddingTop: fixedHeaderHeight + scrollTopInset }] : content;
   // Virtualized screens own the scroll container while sharing the same insets,
   // background and swipe handlers. Never nest their list inside a ScrollView.
   const body = renderScrollContent ? renderScrollContent(scrollContent) : scroll ? (
@@ -292,16 +301,17 @@ export function AppFrame({
   );
 
   return (
-    <SafeAreaView
+    <View
       ref={wheelRootRef}
       {...swipeHandlers}
-      style={[styles.safe, { backgroundColor: theme.background },
+      style={[styles.frame, { backgroundColor: theme.background },
         Platform.OS === "web" && !scroll ? ({ overflow: "clip" } as unknown as ViewStyle) : null]}
-      edges={["top", "left", "right"]}
     >
-      <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
+      {/* Backdrop paints to the display edge independently of control-safe padding. */}
+      <BlurTargetView ref={blurTarget} pointerEvents="none" style={StyleSheet.absoluteFill}>
         <AmbientOrbs />
       </BlurTargetView>
+      <SafeAreaView style={styles.safe} edges={fullHeightScroll ? ["left", "right"] : ["top", "left", "right"]}>
       <GlassBlurTargetContext.Provider value={blurTarget}>
         {Platform.OS === "web" || !animateEntrance ? (
           <View
@@ -332,15 +342,17 @@ export function AppFrame({
           </Reanimated.View>
         )}
       </GlassBlurTargetContext.Provider>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
+  frame: {
     flex: 1,
     overflow: "hidden",
   },
+  safe: { flex: 1 },
   scroll: {
     flex: 1,
   },

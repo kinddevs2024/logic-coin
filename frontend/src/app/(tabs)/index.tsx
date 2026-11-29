@@ -98,7 +98,7 @@ export default function HomeScreen() {
   const { today, pendingGameKey } = useChallenges();
 
   return (<>
-    <AppFrame wide desktopNavigationInset fixedHeader={
+    <AppFrame wide desktopNavigationInset scrollBehindStatusBar fixedHeader={
       <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} testID="home-fixed-header" style={styles.header}>
         <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} style={styles.headerSide}>
           <Pressable pointerEvents="auto" accessibilityRole="button" accessibilityLabel={copyText(t("tabs.profile"))} onPress={() => setDrawerOpen(true)}><Avatar userId={user.id} name={user.name} avatarUrl={user.avatarUrl} size={44} /></Pressable>
