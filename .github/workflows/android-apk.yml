@@ -29,13 +29,13 @@ jobs:
     env:
       CI: "true"
       EXPO_NO_TELEMETRY: "1"
-      LOGIC_UPDATE_CHANNEL: production
+      LOGIC_UPDATE_CHANNEL: appodeal-qa
       NODE_ENV: "production"
       EXPO_PUBLIC_API_URL: https://logic-coin.online/api/v1
       EXPO_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_CLIENT_ID || secrets.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
       EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB: ${{ vars.EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB || secrets.EXPO_PUBLIC_GOOGLE_CLIENT_ID_WEB }}
       EXPO_PUBLIC_APPODEAL_APP_KEY: ${{ secrets.EXPO_PUBLIC_APPODEAL_APP_KEY }}
-      EXPO_PUBLIC_APPODEAL_TEST_MODE: "false"
+      EXPO_PUBLIC_APPODEAL_TEST_MODE: "true"
 
     steps:
       - name: Checkout
@@ -361,7 +361,7 @@ jobs:
       - name: Upload signed APK and AAB
         uses: actions/upload-artifact@v4
         with:
-          name: logic-coin-android-release
+          name: logic-coin-appodeal-qa-signed
           path: |
             artifacts/signed/logic-coin.apk
             artifacts/signed/logic-coin.apk.sha256

@@ -21,12 +21,19 @@ import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
 import { useTranslation } from "@/hooks/use-translation";
 import { pickChatPhoto } from "@/lib/chat-media";
 import { meApi } from "@/lib/api";
+import { rewardedAds } from "@/lib/rewarded-ad";
 import { configureDailyReminder, syncPushNotifications } from "@/lib/notifications";
 import { useAppStore } from "@/store/app-store";
 import type { Language } from "@/types";
 
 const themeModes: Exclude<ThemePreference,"custom">[] = ["auto", "sky", "dark", "green", "blue", "pink", "graphite"];
 const languages: Language[] = ["ru", "uz", "en"];
+
+const appodealTestCopy = {
+  ru: { button: "Показать тестовую рекламу Appodeal", loading: "Загрузка тестовой рекламы…", shown: "Тестовая реклама показана", failed: "Тестовый показ не состоялся" },
+  uz: { button: "Appodeal sinov reklamasini ko‘rsatish", loading: "Sinov reklamasi yuklanmoqda…", shown: "Sinov reklamasi ko‘rsatildi", failed: "Sinov reklamasi ko‘rsatilmadi" },
+  en: { button: "Show Appodeal test ad", loading: "Loading test ad…", shown: "Test ad shown", failed: "Test ad did not show" },
+} as const;
 
 const legalCopy = {
   ru: {
@@ -71,6 +78,10 @@ export default function SettingsScreen() {
   const authMode = useAppStore((state) => state.authMode);
   const accessToken = useAppStore((state) => state.accessToken);
   const [busy, setBusy] = useState(false);
+  const [adTestBusy, setAdTestBusy] = useState(false);
+  const [adTestResult, setAdTestResult] = useState<"shown" | "failed" | null>(null);
+  const adTest = rewardedAds.showAppodealTestInterstitial;
+  const adTestCopy = appodealTestCopy[language];
   const authenticated = authMode === "authenticated" && Boolean(accessToken);
   const legal = legalCopy[language];
   const patchPreferences = (
@@ -146,6 +157,25 @@ export default function SettingsScreen() {
         title={t("settings.title")}
         onBack={() => router.canGoBack() ? router.back() : router.replace("/messages")}
       />
+
+      {adTest && (
+        <View style={styles.section}>
+          <ChoiceChip
+            label={adTestBusy ? adTestCopy.loading : adTestCopy.button}
+            selected={false}
+            onPress={() => {
+              if (adTestBusy) return;
+              setAdTestBusy(true);
+              setAdTestResult(null);
+              void adTest()
+                .then((shown) => setAdTestResult(shown ? "shown" : "failed"))
+                .catch(() => setAdTestResult("failed"))
+                .finally(() => setAdTestBusy(false));
+            }}
+          />
+          {adTestResult && <AppText accessibilityLiveRegion="polite">{adTestCopy[adTestResult]}</AppText>}
+        </View>
+      )}
 
       <AccountPanel />
       <View

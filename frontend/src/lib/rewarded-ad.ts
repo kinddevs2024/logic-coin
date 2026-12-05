@@ -37,6 +37,7 @@ export interface RewardedAdProvider {
   initialize(userId?: string): Promise<boolean>;
   show(placement: RewardedAdPlacement, context?: { sessionId: string }): Promise<RewardedAdReceipt>;
   showInterstitial(placement: InterstitialAdPlacement): Promise<boolean>;
+  showAppodealTestInterstitial?(): Promise<boolean>;
   showAppOpen(): Promise<boolean>;
   diagnostics(): AdsDiagnostics;
 }

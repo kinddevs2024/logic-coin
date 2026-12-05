@@ -10,6 +10,7 @@ const APPODEAL_DEPENDENCIES = [
   'implementation("com.appodeal.ads.sdk:core:4.3.0")',
   'implementation("com.appodeal.ads.sdk.adapters:bidmachine:3.7.1.0")',
   'implementation("com.appodeal.ads.sdk.adapters:bidon:0.14.0.0")',
+  'implementation("com.appodeal.ads.sdk.adapters:iab:1.8.1.0")',
 ];
 const GOOGLE_MOBILE_ADS_VERSION = "24.7.0";
 const GOOGLE_MOBILE_ADS_FORCE_LINE =

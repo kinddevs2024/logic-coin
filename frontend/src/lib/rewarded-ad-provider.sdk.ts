@@ -156,7 +156,26 @@ class AppodealRewardedAdProvider implements RewardedAdProvider {
 
   async showInterstitial(placement: InterstitialAdPlacement) {
     if (await yandexRewardedAds.showInterstitial()) return true;
-    if (this.showingInterstitial || !(await this.initializeAppodeal())) return false;
+    return this.showAppodealInterstitial(placement);
+  }
+
+  showAppodealTestInterstitial = Platform.OS === "android" && Boolean(APP_KEY) &&
+    process.env.EXPO_PUBLIC_APPODEAL_TEST_MODE === "true"
+    ? () => this.showAppodealInterstitial("default")
+    : undefined;
+
+  private async showAppodealInterstitial(placement: string) {
+    if (this.showingInterstitial) return false;
+    this.showingInterstitial = true;
+    try {
+      if (!(await this.initializeAppodeal())) return false;
+      return await this.loadAndShowAppodealInterstitial(placement);
+    } finally {
+      this.showingInterstitial = false;
+    }
+  }
+
+  private async loadAndShowAppodealInterstitial(placement: string) {
     const loaded = await waitForLoaded(
       AppodealAdType.INTERSTITIAL,
       AppodealInterstitialEvents.LOADED,
@@ -164,7 +183,6 @@ class AppodealRewardedAdProvider implements RewardedAdProvider {
     );
     if (!loaded) return false;
 
-    this.showingInterstitial = true;
     return new Promise<boolean>((resolve) => {
       let shown = false;
       let settled = false;
@@ -173,7 +191,6 @@ class AppodealRewardedAdProvider implements RewardedAdProvider {
       const finish = (value: boolean) => {
         if (settled) return;
         settled = true;
-        this.showingInterstitial = false;
         subscriptions.forEach((subscription) => subscription.remove());
         clearTimeout(timeout);
         resolve(value);

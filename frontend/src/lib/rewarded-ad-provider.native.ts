@@ -15,6 +15,7 @@ const provider: RewardedAdProvider = isExpoGo
 
 const pressure = createAdPressure();
 export const rewardedAds: RewardedAdProvider = {
+  showAppodealTestInterstitial: provider.showAppodealTestInterstitial,
   initialize: userId => provider.initialize(userId),
   diagnostics: () => provider.diagnostics(),
   show: (placement, context) => pressure.rewarded(() => provider.show(placement, context)),
