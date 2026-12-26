@@ -15,7 +15,6 @@ import { createTelegramLogin } from "./telegram-auth.service.js";
 import { bonusDay, DAILY_BONUS_LIMIT, nextBonusDeadline } from "../lib/daily-bonus-schedule.js";
 
 export const HOME_GIFT_CHANNEL = "@logic_coin_global";
-export const HOME_GIFT_INSTAGRAM_URL = "https://www.instagram.com/logic_coin/";
 export const HOME_GIFT_COOLDOWN_MS = 120_000;
 const CYCLE_TTL_MS = 10 * 60_000;
 
@@ -34,7 +33,7 @@ async function stateFor(userId: Types.ObjectId) {
   await HomeGiftState.updateOne({ userId, rewardDayKey: { $ne: dayKey } }, { $set: { rewardDayKey: dayKey, dailyClaimCount: 0, availableAt: nextBonusDeadline(now, 0) }, $unset: { cycleId: 1, cycleDayKey: 1, cycleExpiresAt: 1 } });
   return HomeGiftState.findOne({ userId });
 }
-export async function getHomeGiftOffer(userId: Types.ObjectId, includeInstagram = false) {
+export async function getHomeGiftOffer(userId: Types.ObjectId) {
   const now = new Date();
   const [state, user, set] = await Promise.all([
     stateFor(userId), User.findById(userId).select("providers.telegramSub"),
@@ -44,8 +43,8 @@ export async function getHomeGiftOffer(userId: Types.ObjectId, includeInstagram 
   const completedAds = state.cycleId && state.cycleExpiresAt && state.cycleExpiresAt > now
     ? await RewardedAdSession.countDocuments({ userId, placement: "home-gift", homeGiftCycleId: state.cycleId, status: "completed", expiresAt: { $gt: now } }) : 0;
   const telegramDone = Boolean(state.telegramRewardedAt || state.telegramSkippedAt);
-  const kind = includeInstagram && !state.instagramRewardedAt ? "instagram" : !telegramDone ? "telegram" : "ads";
-  return { kind, rewardCoins: kind === "instagram" ? 100 : kind === "telegram" ? 50 : 75, instagramUrl: HOME_GIFT_INSTAGRAM_URL,
+  const kind = telegramDone ? "ads" : "telegram";
+  return { kind, rewardCoins: kind === "telegram" ? 50 : 75,
     eligible: Boolean(set), available: Boolean(set) && state.dailyClaimCount < DAILY_BONUS_LIMIT && state.availableAt <= now, availableAt: state.availableAt.toISOString(), serverNow: now.toISOString(),
     dailyClaimCount: state.dailyClaimCount, dailyLimit: DAILY_BONUS_LIMIT, exhausted: state.dailyClaimCount >= DAILY_BONUS_LIMIT,
     telegramLinked: Boolean(user.providers.telegramSub), channelUrl: "https://t.me/logic_coin_global", completedAds: Math.min(2, completedAds),
@@ -63,36 +62,6 @@ export async function skipHomeGiftTelegram(userId: Types.ObjectId) {
   return { skipped: Boolean(updated) };
 }
 
-export async function startHomeGiftInstagram(userId: Types.ObjectId) {
-  await requireCurrentChallenge();
-  const state = await stateFor(userId); const now = new Date();
-  if (!state || state.instagramRewardedAt || state.availableAt > now || state.dailyClaimCount >= DAILY_BONUS_LIMIT) throw new ApiError(409, "home_gift_unavailable", "Задание сейчас недоступно.");
-  const visitId = randomUUID();
-  const updated = await HomeGiftState.findOneAndUpdate({ userId, instagramRewardedAt: { $exists: false }, availableAt: { $lte: now }, rewardDayKey: bonusDay(now).dayKey, dailyClaimCount: state.dailyClaimCount }, { $set: { instagramVisitId: visitId, instagramOpenedAt: now } }, { new: true });
-  if (!updated) throw new ApiError(409, "home_gift_changed", "Откройте подарок заново.");
-  return { visitId, url: HOME_GIFT_INSTAGRAM_URL };
-}
-
-export async function claimHomeGiftInstagram(userId: Types.ObjectId, visitId: string) {
-  const session = await mongoose.startSession(); let credited = 0; let rewardDay = "";
-  try { await session.withTransaction(async () => {
-    credited = 0;
-    const now = new Date();
-    const state = await HomeGiftState.findOne({ userId }).session(session);
-    if (state?.instagramRewardedAt) return;
-    if (!state || state.instagramVisitId !== visitId || !state.instagramOpenedAt || state.instagramOpenedAt.getTime() > now.getTime() - 2000
-      || state.instagramOpenedAt.getTime() < now.getTime() - CYCLE_TTL_MS || state.availableAt > now
-      || state.rewardDayKey !== bonusDay(now).dayKey || state.dailyClaimCount >= DAILY_BONUS_LIMIT) throw new ApiError(409, "instagram_visit_required", "Откройте Instagram и вернитесь к заданию.");
-    const set = await requireCurrentChallenge(undefined, session); rewardDay = set.dayKey;
-    const updated = await HomeGiftState.findOneAndUpdate({ userId, instagramVisitId: visitId, instagramRewardedAt: { $exists: false }, dailyClaimCount: state.dailyClaimCount, rewardDayKey: bonusDay(now).dayKey },
-      { $set: { instagramRewardedAt: now, availableAt: nextBonusDeadline(now, state.dailyClaimCount + 1) }, $inc: { dailyClaimCount: 1 }, $unset: { instagramVisitId: 1, instagramOpenedAt: 1 } }, { new: true, session });
-    if (!updated) return;
-    await ChallengeAdReward.create([{ userId, sessionId: `home-gift:instagram:${userId}`, dayKey: set.dayKey, amount: 100 }], { session });
-    credited = 100;
-  }); } finally { await session.endSession(); }
-  if (credited) invalidateContestProgress(rewardDay);
-  return { credited, alreadyClaimed: credited === 0 };
-}
 export async function startHomeGiftTelegramLink(userId: Types.ObjectId) {
   const user = await User.findById(userId).select("providers.telegramSub");
   if (!user) throw new ApiError(404, "user_not_found", "User not found");
