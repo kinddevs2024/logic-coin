@@ -1,3 +1,4 @@
+import {useTutorialStart} from "../../session-context";
 import { useUiCopy } from "@/components/localized-native";
 
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -167,6 +168,8 @@ export function ArcadeButton({ children, onPress, accent = "#FFFFFF", textColor 
 export function IntroScreen({ eyebrow, title, subtitle, accent, children, onStart }: { eyebrow?: string; title: string; subtitle: string; accent: string; children?: ReactNode; onStart: () => void }) {
   const { copyText, copyContent } = useUiCopy();
   const session = useGameSession();
+  const training=useTutorialStart(onStart);
+  if(training)return null;
   return (
     <Animated.View entering={FadeIn.duration(260)} exiting={FadeOut.duration(180)} style={styles.centerScreen}>
       <Text style={styles.heroTitle}>{copyContent(title)}</Text>

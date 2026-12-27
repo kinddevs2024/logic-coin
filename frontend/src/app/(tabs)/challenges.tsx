@@ -1,3 +1,7 @@
+import {Pet,useStep,stepTo} from '@/components/petpal';
+import {useIsFocused} from 'expo-router';
+import {useEffect,useRef} from 'react';
+import type {ScrollView} from 'react-native';
 import { isTelegramMiniApp } from "@/lib/telegram-context";
 import { useUiCopy } from "@/components/localized-native";
 
@@ -40,9 +44,28 @@ function AvailableChallengesScreen() {
   const { today, isLoading, refresh, pendingGameKey } = useChallenges();
   const c = copy[language];
   const wide = isTablet || isDesktop;
+  const stage=useStep(), focused=useIsFocused();
+  const list=useRef<View>(null),gameRef=useRef<View>(null),scroll=useRef<ScrollView>(null);
+  const first=today?.games.find(g=>g.state.status!=='completed');
+  const goHome=()=>{stepTo(6);router.replace('/' as never)};
+  useEffect(()=>{
+    if(!focused)return;
+    if(stage===40){const t=setTimeout(()=>stepTo(4),550);return()=>clearTimeout(t)}
+    if(stage===3||stage===4){
+     const t=setTimeout(()=>{
+      const ref=stage===3?list:gameRef;
+      ref.current?.measureInWindow((_x,y)=>{if(y>180)scroll.current?.scrollTo({y:y-113,animated:false})});
+     },110);return()=>clearTimeout(t)
+    }
+  },[focused,stage,first?.key]);
+  function play(){
+   if(!first)return goHome();
+   stepTo(40,first.key);
+   router.push({pathname:'/play/[gameKey]',params:{gameKey:first.key,mode:'challenge'}} as never);
+  }
 
   return (
-    <AppFrame wide desktopNavigationInset contentStyle={styles.page} swipesDisabled={giftsOpen}>
+    <AppFrame scrollRef={scroll} wide desktopNavigationInset contentStyle={styles.page} swipesDisabled={giftsOpen}>
       <View style={styles.header}>
         <AppText variant="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.headerTitle}>{copyContent(c.title)}</AppText>
           <View style={styles.headerActions}>
@@ -59,9 +82,9 @@ function AvailableChallengesScreen() {
       {isLoading ? (
         <View style={styles.loading}><ActivityIndicator color={String(theme.primary)} /><AppText muted>{copyContent(c.empty)}</AppText></View>
       ) : (
-        <View style={[styles.grid, wide && styles.gridWide]}>
+        <View ref={list} collapsable={false} style={[styles.grid, wide && styles.gridWide]}>
           {(today?.games ?? []).map((game, index) => (
-            <View key={game.key} style={[styles.cell, wide && styles.cellWide]}>
+            <View ref={game.key===first?.key?gameRef:undefined} collapsable={false} key={game.key} style={[styles.cell, wide && styles.cellWide]}>
               <ChallengeCard
                 game={game}
                 state={game.state}
@@ -82,6 +105,8 @@ function AvailableChallengesScreen() {
           </Pressable>
         </View>
       ) : null}
+      {focused&&!isLoading&&stage===3?<Pet key="games" step={3} empty={!first} target={list} next={()=>first?stepTo(4):goHome()}/>:null}
+      {focused&&stage===4?<Pet key="first" step={4} empty={!first} target={gameRef} next={play}/>:null}
       <GiftInventoryModal visible={giftsOpen} viewOnly onClose={() => setGiftsOpen(false)} />
     </AppFrame>
   );

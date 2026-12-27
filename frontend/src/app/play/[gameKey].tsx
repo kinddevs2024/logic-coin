@@ -1,3 +1,4 @@
+import {guidedGame,stepTo} from '@/components/petpal';
 import { isTelegramMiniApp } from "@/lib/telegram-context";
 import { useRafflePause } from "@/components/raffle-provider";
 import { useUiCopy } from "@/components/localized-native";
@@ -185,6 +186,7 @@ function PlayableGameRoute() {
   const classicBaseline = useRef<{ key: string; progress: Readonly<GameProgress> } | null>(null);
   const sessionId = `${mode}:${gameKey}:${sessionRevision}`;
   const exitSession = useMemo(() => createGameExitSession(sessionId), [sessionId]);
+  const [tutorial]=useState(()=>mode==='challenge'&&guidedGame(gameKey));
   const activeResult = result?.sessionId === sessionId ? result : null;
   const rafflePaused = useRafflePause();
   const gamePaused = rafflePaused || giftOpen || fortuneVisible || fortuneBusy || exitOpen || Boolean(activeResult);
@@ -194,7 +196,7 @@ function PlayableGameRoute() {
   const challengeGames = challenges.today?.games ?? [];
   const currentChallengeGame = challengeGames.find((entry) => entry.key === gameKey);
   const currentChallengeIndex = challengeGames.findIndex((entry) => entry.key === gameKey);
-  const nextChallengeGame = currentChallengeIndex >= 0
+  const nextChallengeGame = tutorial?null:currentChallengeIndex >= 0
     ? [
         ...challengeGames.slice(currentChallengeIndex + 1),
         ...challengeGames.slice(0, currentChallengeIndex),
@@ -290,6 +292,9 @@ function PlayableGameRoute() {
     }
     try {
       const completed = await challenges.complete({ gameKey, score: gameResult.score, durationMs: gameResult.durationMs });
+      if(tutorial && guidedGame(gameKey) && !exitSession.isDiscarded()){
+        stepTo(5);router.replace('/challenges' as never);return;
+      }
       useChallengeAdGate.setState({ resultReady: true });
       setResult((current) => current?.sessionId === sessionId ? { ...current, attemptId: completed.attempt.id, coins: completed.attempt.coinsAwarded, saving: false, message: "" } : current);
       await showCompletionAds(completed.attempt.id);
@@ -297,7 +302,7 @@ function PlayableGameRoute() {
       completionGuard.current = false;
       setResult((current) => current?.sessionId === sessionId ? { ...current, saving: false, message: "Результат сохранён локально. Синхронизацию можно повторить." } : current);
     }
-  }, [accessToken, authenticated, challenges, currentChallengeIndex, exitSession, gameKey, mode, progressId, recordScore, sessionId, setCoinBalance]);
+  }, [tutorial,router,accessToken, authenticated, challenges, currentChallengeIndex, exitSession, gameKey, mode, progressId, recordScore, sessionId, setCoinBalance]);
 
   const onArcadeComplete = useCallback((gameResult: ArcadeGameResult) => {
     exitSession.complete(() => { void processResult({ score: gameResult.score, won: gameResult.won, durationMs: gameResult.durationMs, label: String(gameResult.stats.label ?? gameResult.gameId) }, { persist: true }); });
@@ -372,9 +377,9 @@ function PlayableGameRoute() {
   };
   const markGameStarted = useCallback(() => { exitSession.start(); setExitGuardEnabled(true); }, [exitSession]);
   const giftsAvailable = mode === "challenge" && (!authenticated || challenges.startedGameKey === gameKey);
-  const sessionControls = useMemo(() => ({ onStart: markGameStarted, onExit: exitGame, paused: gamePaused, gameKey: progressId, practiceCoins: mode === "practice" ? progress?.coins ?? 0 : undefined,
+  const sessionControls = useMemo(() => ({ tutorial, onStart: markGameStarted, onExit: exitGame, paused: gamePaused, gameKey: progressId, practiceCoins: mode === "practice" ? progress?.coins ?? 0 : undefined,
     headerAction: giftsAvailable ? <Pressable accessibilityRole="button" accessibilityLabel={copyText("Открыть подарки")} onPress={() => setGiftOpen(true)} style={({ pressed }) => [styles.giftButton, pressed && styles.pressed]}><Ionicons name="gift" color="#FFFFFF" size={20} /></Pressable> : null,
-  }), [exitGame, gamePaused, giftsAvailable, markGameStarted, mode, progressId, progress?.coins, copyText]);
+  }), [tutorial,exitGame, gamePaused, giftsAvailable, markGameStarted, mode, progressId, progress?.coins, copyText]);
 
   const continueChallenge = () => {
     if (adBusy || fortuneBusy || fortuneSpinning || exitSession.isDiscarded()) return;
@@ -554,7 +559,7 @@ function PlayableGameRoute() {
       <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
         {giftNotice ? <Animated.View entering={FadeInDown.springify()} style={[styles.notice, { top: Math.max(insets.top + 60, 68) }]}><Text style={styles.noticeText}>{copyContent(giftNotice)}</Text></Animated.View> : null}
       </View>
-      {gameKey === "hangman" ? activeResult && !fortuneVisible && !giftOpen ? <HangmanResult
+      {gameKey === "hangman" ? activeResult && !(tutorial&&activeResult.saving) && !fortuneVisible && !giftOpen ? <HangmanResult
         value={activeResult} challengeMode={mode === "challenge"} hasNextGame={Boolean(nextChallengeGame)} adBusy={adBusy}
         fortuneAvailable={Boolean(authenticated && activeResult.attemptId && !activeResult.fortuneCoins)}
         onFortune={() => setFortuneVisible(true)} onReplay={() => void replayWithAd()} onRetry={() => void retryPracticeWithAd()}
@@ -564,7 +569,7 @@ function PlayableGameRoute() {
       <GameResultModal
         title={gameTitle}
         accent={accent}
-        value={activeResult ? { ...activeResult, score: Math.max(0, activeResult.coins), previous: Math.max(0, gameCoinReward(activeResult.previous, false, progressId)), best: Math.max(0, gameCoinReward(activeResult.best, false, progressId)) } : null}
+        value={activeResult && !(tutorial&&activeResult.saving) ? { ...activeResult, score: Math.max(0, activeResult.coins), previous: Math.max(0, gameCoinReward(activeResult.previous, false, progressId)), best: Math.max(0, gameCoinReward(activeResult.best, false, progressId)) } : null}
         adBusy={adBusy}
         challengeMode={mode === "challenge"}
         nextLabel={nextChallengeGame ? "Следующая игра" : "К челленджам"}

@@ -1,3 +1,4 @@
+import {Pet,useStep,stepTo} from '@/components/petpal';
 import {ChallengeTimeWater} from "./challenge-time-water";
 import { useUiCopy } from "@/components/localized-native";
 
@@ -64,6 +65,8 @@ const ROW = 46;
 const HEIGHT = ROW * 3.5 + 16;
 
 export function ChallengeProgress({ today }: { today?: TodayChallenges }) {
+  const step=useStep();
+  if(step===5)return <ActiveChallengeProgress key="daily-tour" today={today}/>;
   if (today && !today.available) return <ChallengeEmptyState nextAt={today.nextChallengeAt} />;
   if (today?.available && today.endsAt && !today.totalCoinsToday && !today.games.some(game => game.state.status === "started" || game.state.status === "completed")) return <ChallengeReady today={today} />;
   return <ActiveChallengeProgress key={`${today?.dayKey}:${today?.revision}:${today?.totalCoinsToday}:${today?.completedCount}`} today={today} />;
@@ -119,7 +122,9 @@ function ActiveChallengeProgress({ today }: { today?: TodayChallenges }) {
   const c = copy[language];
   const rules = challengeRules[language];
   const [info, setInfo] = useState(false);
-  const [details, setDetails] = useState(false);
+  const router=useRouter(); const [opened,setDetails]=useState(false);
+  const step=useStep(),dailyRef=useRef<View>(null);
+  const details=opened||step===5;
   const client = useQueryClient();
   const queryKey = useMemo(() => ["challenges", "progress-scroll", token, today?.dayKey, today?.revision, today?.totalCoinsToday, today?.completedCount],
     [token, today?.dayKey, today?.revision, today?.totalCoinsToday, today?.completedCount]);
@@ -267,10 +272,10 @@ function ActiveChallengeProgress({ today }: { today?: TodayChallenges }) {
     {details ? <Modal visible animationType="slide" onRequestClose={() => setDetails(false)}>
       <SafeAreaView style={[styles.detailsScreen, { backgroundColor: theme.background }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={copyText(c.close)} onPress={() => setDetails(false)} style={styles.detailsClose}><Ionicons name="close" size={28} color={String(theme.primary)} /></Pressable>
-        <View style={{ flex: 1 }} onLayout={event => setDetailsHeight(event.nativeEvent.layout.height)}>
+        <View ref={dailyRef} collapsable={false} style={{ flex: 1 }} onLayout={event => setDetailsHeight(event.nativeEvent.layout.height)}>
         <Animated.FlatList key={detailsRevision} data={detailRows} keyExtractor={row => row.userId} contentContainerStyle={styles.detailsContent} onContentSizeChange={(_width, height) => setDetailsContentHeight(height)} scrollEventThrottle={16} onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: detailsScrollY } } }], { useNativeDriver: Platform.OS !== "web" })} initialNumToRender={8} maxToRenderPerBatch={4} windowSize={5} onEndReachedThreshold={0.3} onEndReached={loadDetailPage}
         renderItem={({ item: row }) => <GlassSurface variant="strong" style={[styles.detailsRank, row.isSelf && { opacity: 0 }]}><AppText variant="label" style={{ width: 24, textAlign: "center", color: row.rank <= 3 ? "#EFA215" : theme.textMuted }}>{copyContent(row.rank)}</AppText><Avatar userId={row.userId} name={row.name} avatarUrl={row.avatarUrl} size={44} /><AppText numberOfLines={1} style={{ flex: 1, minWidth: 0, fontWeight: "700" }}>{row.name}</AppText><ChallengeRankingAmounts cashUnits={row.cashUnits ?? 0} totalCoins={row.totalCoins} /></GlassSurface>}
-        ListHeaderComponent={
+        ListHeaderComponent={step===5?null:
         <View onLayout={event => setSummaryHeight(event.nativeEvent.layout.height)}><GlassSurface variant="strong" style={styles.detailsSummary}>
           <View style={styles.detailsMetrics}>
           <View style={styles.detailsMetricRow}>
@@ -297,6 +302,7 @@ function ActiveChallengeProgress({ today }: { today?: TodayChallenges }) {
           <ChallengeRankingAmounts cashUnits={selfStats.cashUnits ?? 0} totalCoins={selfStats.totalCoins} />
         </GlassSurface></Animated.View> : null}
         </View>
+        {step===5?<Pet step={5} inside target={dailyRef} next={()=>{stepTo(6);router.replace('/' as never)}}/>:null}
       </SafeAreaView>
     </Modal> : null}
     <ChallengeRulesModal visible={info} dayKey={today?.dayKey} onClose={() => setInfo(false)} />

@@ -1,3 +1,4 @@
+import {Pet,useStep,stepTo} from '@/components/petpal';
 import { HomeActivityBlocks } from "@/components/home-activity-blocks";
 import { RaffleBanner } from "@/components/raffle-banner";
 import { useUiCopy } from "@/components/localized-native";
@@ -59,6 +60,8 @@ export default function HomeScreen() {
   const router = useRouter();
   const { isDesktop } = useResponsiveLayout();
   const jarTarget = useRef<View>(null);
+  const periodTarget=useRef<View>(null);
+  const step=useStep();
   const challengesTarget = useRef<View>(null);
   const rankingTarget = useRef<View>(null);
   const scrollRef = useRef<ScrollView>(null);
@@ -126,12 +129,12 @@ export default function HomeScreen() {
 
       {!tourActive ? <HomeDesktopAds position="top" /> : null}
       <View onLayout={({ nativeEvent: { layout } }) => { giftScene.current.top = layout.y; }} style={[styles.dashboard, isDesktop && styles.dashboardDesktop, Platform.OS === "web" && isDesktop && { alignItems: "flex-start" }]}>
-        <View ref={jarTarget} collapsable={false} onLayout={({ nativeEvent: { layout } }) => {
+        <View collapsable={false} onLayout={({ nativeEvent: { layout } }) => {
           giftScene.current.height = layout.height;
           setGiftBounds({ top: layout.height * 0.08, bottom: layout.height * 0.82, width: layout.width });
         }} style={[styles.hero, isDesktop && styles.heroDesktop]}>
-          <SavingsScene balance={balance} goal={goal}>
-            <View style={styles.actions}>
+          <SavingsScene jarRef={jarTarget} balance={balance} goal={goal}>
+            {!tourActive && <View style={styles.actions}>
               <AppButton
                 variant="secondary"
                 icon="flash"
@@ -148,7 +151,7 @@ export default function HomeScreen() {
               >
                 {copyContent(t("home.withdraw"))}
               </AppButton>
-            </View>
+            </View>}
           </SavingsScene>
           <View collapsable={false} pointerEvents={Platform.OS === "web" ? "none" : "box-none"} style={StyleSheet.absoluteFill}>
             <FloatingHomeGift key="bank-attached-gift" active={!tourActive && giftSceneVisible && !drawerOpen && !leaderboardOpen && !inboxOpen && !activityInfoOpen} bounds={giftBounds} />
@@ -156,12 +159,12 @@ export default function HomeScreen() {
         </View>
 
         <RaffleBanner />
-        <View style={isDesktop ? { flex: 1, minWidth: 0 } : { width: "100%", marginTop: Platform.OS === "web" ? 18 : 0 }}><HomeActivityBlocks today={today} pendingGameKey={pendingGameKey} challengesTarget={challengesTarget} /></View>
+        <View style={isDesktop ? { flex: 1, minWidth: 0 } : { width: "100%", marginTop: Platform.OS === "web" ? 18 : 0 }}><HomeActivityBlocks touring={tourActive} periodTarget={periodTarget} today={today} pendingGameKey={pendingGameKey} challengesTarget={challengesTarget} /></View>
       </View>
 
       {!tourActive ? <HomeDesktopAds position="bottom" /> : null}
 
-      <HomeTutorial targets={[jarTarget, challengesTarget, rankingTarget]} scrollRef={scrollRef} scrollY={scrollY} onActiveChange={setTourActive} />
+      <HomeTutorial jar={jarTarget} periods={periodTarget} scrollRef={scrollRef} onActiveChange={setTourActive} />
       <ProfileDrawer
         visible={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -169,7 +172,7 @@ export default function HomeScreen() {
         onInvite={() => router.push("/invite")}
       />
       {activityInfoOpen ? <MonthlyActivityInfo period={activityInfoOpen} onClose={() => setActivityInfoOpen(null)} /> : null}
-      {leaderboardOpen ? <LeaderboardModal visible onClose={() => setLeaderboardOpen(false)} /> : null}
+      {leaderboardOpen || step===2 ? <LeaderboardModal visible onClose={() => step===2?stepTo(1):setLeaderboardOpen(false)} /> : null}
       {inboxOpen ? <NotificationInbox anchor={inboxAnchor} anchorRef={inboxButton} onClose={() => setInboxOpen(false)} /> : null}
     </AppFrame>
   </>);

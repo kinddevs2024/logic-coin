@@ -1,3 +1,4 @@
+import {Pet,useStep,stepTo} from '@/components/petpal';
 import { FeedAd } from "@/components/feed-ad";
 import { useUiCopy } from "@/components/localized-native";
 
@@ -57,6 +58,7 @@ function OpenLeaderboardModal({ visible, onClose }: { visible: boolean; onClose:
   const { copyText, copyContent } = useUiCopy();
   const theme = useAppTheme();
   const blurTarget = useModalBlurTarget();
+  const step=useStep(), sheetRef=useRef<View>(null);
   const router = useRouter();
   const { language } = useTranslation();
   const c = copy[language];
@@ -273,7 +275,7 @@ function OpenLeaderboardModal({ visible, onClose }: { visible: boolean; onClose:
             { transform: [{ translateY }], shadowColor: "#000000" },
           ]}
         >
-          <View style={[styles.sheetGlass, { backgroundColor: edgeSolid }]}>
+          <View ref={sheetRef} collapsable={false} style={[styles.sheetGlass, { backgroundColor: edgeSolid }]}>
             <View
               onLayout={(event) => setFiltersWidth(event.nativeEvent.layout.width)}
               style={[styles.filters, { backgroundColor: theme.primarySoft }]}
@@ -459,6 +461,7 @@ function OpenLeaderboardModal({ visible, onClose }: { visible: boolean; onClose:
             </Animated.View>
           </View>
         </Animated.View>
+        {step===2?<Pet step={2} target={sheetRef} inside next={()=>{stepTo(3);router.replace('/challenges' as never)}}/>:null}
       </View>
     </Modal>
   );

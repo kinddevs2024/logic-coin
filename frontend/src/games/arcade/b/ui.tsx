@@ -1,3 +1,4 @@
+import {useTutorialStart} from "../../session-context";
 import { useUiCopy } from "@/components/localized-native";
 import { useAppStore as localeStore } from "@/store/app-store";
 
@@ -202,6 +203,8 @@ export function StartCard({ icon, title, subtitle, accent, details, options, onS
 }) {
   const { copyContent } = useUiCopy();
   const session = useGameSession();
+  const training=useTutorialStart(onStart);
+  if(training)return null;
   return (
     <Animated.View entering={FadeInDown.springify().damping(17)} style={styles.startWrap}>
       <View style={[styles.startIcon, { borderColor: `${accent}55`, backgroundColor: `${accent}14` }]}>

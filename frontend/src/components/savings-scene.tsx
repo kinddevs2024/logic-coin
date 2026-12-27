@@ -220,10 +220,12 @@ function MoneyLayer({
 }
 
 export function SavingsScene({
+  jarRef,
   balance,
   goal,
   children,
 }: {
+  jarRef?:import("react").RefObject<View|null>;
   balance: number;
   goal: number;
   children?: ReactNode;
@@ -313,7 +315,7 @@ export function SavingsScene({
           style={styles.island}
         />
         {showMoney ? <MoneyLayer eventId={rewardEventId} phase="inside" /> : null}
-        <Animated.View
+        <Animated.View ref={jarRef} collapsable={false}
           style={[
             styles.jarGroup,
             {

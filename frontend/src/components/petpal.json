@@ -1,0 +1,29 @@
+{
+  "ru": [
+    "Далее",
+    "Привет, я Петпал! Видишь банку? Она показывает твои накопления. Цифра на банке — сколько у тебя сейчас.",
+    "Это общий рейтинг. Сейчас видны результаты за вчера. Вверху можно выбрать сегодня или всё время и сравнить свои результаты с другими.",
+    "Это игры на сегодня. Вместе они составляют один челлендж. Чтобы закрыть день, пройди каждую игру из списка.",
+    "Начнём с первой игры. Нажми «Далее» и сыграй один раунд. Как только закончишь, я покажу рейтинг челленджа.",
+    "Это рейтинг сегодняшнего челленджа. Здесь складываются монеты из всех его игр. Чем больше монет ты соберёшь, тем выше твоё место.",
+    "Мы снова на главной. Здесь видно, сколько дней ты закрыл за неделю и за месяц. Пройди все игры дня, и после полуночи этот день появится в обоих счётчиках."
+  ],
+  "uz": [
+    "Keyingi",
+    "Salom, men Petpalman! Bu idishda jamg‘armang ko‘rinadi. Ustidagi raqam hozir qancha pul yig‘ganingni ko‘rsatadi.",
+    "Bu umumiy reyting. Hozir kechagi natijalar ko‘rinib turibdi. Yuqoridan bugungi yoki jami natijalarni tanlab, o‘z o‘rningni ko‘rishing mumkin.",
+    "Bular bugungi o‘yinlar. Ular birgalikda kunlik sinovni tashkil qiladi. Kun hisobga olinishi uchun ro‘yxatdagi barcha o‘yinlarni tugat.",
+    "Birinchi o‘yindan boshlaymiz. «Keyingi» tugmasini bos va bir raund o‘yna. Tugatganingda sinov reytingini ko‘rsataman.",
+    "Bu bugungi sinov reytingi. Sinovdagi barcha o‘yinlarda yig‘gan tangalaring qo‘shiladi. Tangalaring qancha ko‘p bo‘lsa, o‘rning shuncha yuqori bo‘ladi.",
+    "Yana bosh sahifadamiz. Bu yerda hafta va oy davomida necha kun sinovni to‘liq bajarganing ko‘rinadi. Bugungi barcha o‘yinlarni tugatsang, yarim tundan keyin ikkala hisoblagich ham yangilanadi."
+  ],
+  "en": [
+    "Next",
+    "Hi, I’m Petpal! See that jar? It holds your savings. The number on the jar shows how much you’ve saved so far.",
+    "This is the overall leaderboard. You’re looking at yesterday’s results. Use the tabs at the top to compare scores for today or all time.",
+    "These are today’s games. Together they make up one daily challenge. Finish every game on the list to complete the day.",
+    "Let’s start with the first game. Tap Next and play one round. When you finish, I’ll show you the challenge leaderboard.",
+    "This leaderboard is for today’s challenge. It adds up the coins you collect across today’s games. More coins mean a higher rank.",
+    "We’re back home. These counters show how many days you’ve completed this week and this month. Finish all of today’s games and both counters will update after midnight."
+  ]
+}

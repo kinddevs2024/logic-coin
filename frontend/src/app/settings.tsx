@@ -1,3 +1,4 @@
+import {stepTo} from "@/components/petpal";
 import { chatPhotoData } from "@/lib/chat-photo-data";
 import { AccountPanel, AccountActions } from "@/components/account-panel";
 import { useUiCopy , Alert } from "@/components/localized-native";
@@ -343,6 +344,9 @@ export default function SettingsScreen() {
         </GlassSurface>
 
       </View>
+      <Pressable accessibilityRole="button" onPress={()=>{stepTo(1);router.replace("/" as never)}} style={[styles.legalRow,{marginTop:20,borderColor:theme.border}]}>
+        <Ionicons name="school-outline" size={20} color={String(theme.primary)}/><AppText style={styles.legalText}>{language==="ru"?"Повторить обучение":language==="uz"?"Qo‘llanmani qayta ko‘rish":"Replay tutorial"}</AppText><Ionicons name="chevron-forward" size={18} color={String(theme.textMuted)}/>
+      </Pressable>
       <Pressable accessibilityRole="link" onPress={() => router.push("/privacy" as never)} style={[styles.legalRow,{marginTop:20,borderColor:theme.border}]}>
         <Ionicons name="document-text-outline" size={20} color={String(theme.primary)}/><AppText style={styles.legalText}>{legal.privacy}</AppText><Ionicons name="chevron-forward" size={18} color={String(theme.textMuted)}/>
       </Pressable>
