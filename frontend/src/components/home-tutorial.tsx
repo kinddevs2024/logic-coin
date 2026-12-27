@@ -11,23 +11,106 @@ import { AppText } from "@/components/app-text";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useAppStore } from "@/store/app-store";
 
+
+import { Image, Text } from 'react-native';
+import { router } from 'expo-router';
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { clips } from './tour-clips';
+
 const copy = {
-  ru: { label: "Знакомство с Logic Coin", next: "Далее", back: "Назад", skip: "Пропустить", done: "Готово", steps: [
-    ["Играйте в Logic Coin", "На главной странице собраны игры на сегодня. Проходите все 6 игр дня, чтобы день засчитался в недельном и месячном активе. В банке видны ваши накопления."],
-    ["Ежедневные челленджи", "Здесь появляются задания на сегодня и твой прогресс. Открой все челленджи, чтобы увидеть задания и условия наград."],
-    ["Твой рейтинг", "Нажми на этот блок, чтобы открыть таблицу лидеров и сравнить свои результаты с другими участниками."]
-  ] },
-  en: { label: "Welcome to Logic Coin", next: "Next", back: "Back", skip: "Skip", done: "Done", steps: [
-    ["Play with Logic Coin", "This home page brings together today’s games. Complete all 6 daily games for the day to count toward weekly and monthly activity. Your jar shows your savings."],
-    ["Daily challenges", "Find today's challenges and your progress here. Open all challenges to see tasks and reward conditions."],
-    ["Your ranking", "Tap this block to open the leaderboard and compare your results with other participants."]
-  ] },
-  uz: { label: "Logic Coin bilan tanishuv", next: "Keyingi", back: "Orqaga", skip: "O‘tkazib yuborish", done: "Tayyor", steps: [
-    ["Logic Coin bilan o‘ynang", "Bosh sahifada bugungi o‘yinlar jamlangan. Kun haftalik va oylik faollikka qo‘shilishi uchun barcha 6 o‘yinni yakunlang. Bankada jamg‘armangiz ko‘rinadi."],
-    ["Kundalik sinovlar", "Bu yerda bugungi topshiriqlar va natijang ko‘rinadi. Topshiriqlar va mukofot shartlarini ko‘rish uchun barcha sinovlarni och."],
-    ["Sening reytinging", "Yetakchilar jadvalini ochish va natijangni boshqa ishtirokchilar bilan solishtirish uchun shu blokni bos."]
-  ] }
+  "uz": {
+    "skip": "O‘tkazib yuborish",
+    "back": "Orqaga",
+    "next": "Keyingi",
+    "done": "Topshiriqlar",
+    "steps": [
+      [
+        "Birinchi o‘yin",
+        "Salom! Birga boshlaymiz. Bugungi topshiriqlardan bitta o‘yin tanlaymiz. O‘yin tugagach, qancha tanga yig‘ganingni shu idishda ko‘rasan."
+      ],
+      [
+        "Reyting",
+        "Bu yerda o‘z o‘rningni ko‘rasan. Birinchi o‘yinda boshqalardan o‘zib ketish shart emas. Avval bitta topshiriqni bajarib ko‘r."
+      ],
+      [
+        "O‘yin tanla",
+        "Pastdagi «Topshiriqlar» tugmasini bos. Ro‘yxatdan o‘yin tanla, uning shartini o‘qi va o‘yin kartasini bos."
+      ]
+    ]
+  },
+  "ru": {
+    "skip": "Пропустить",
+    "back": "Назад",
+    "next": "Далее",
+    "done": "К заданиям",
+    "steps": [
+      [
+        "Первая игра",
+        "Привет! Давай выберем одну игру из заданий на сегодня. После игры загляни в эту банку. Здесь видно, сколько монет ты собрал."
+      ],
+      [
+        "Твоё место",
+        "Это рейтинг игроков. Для начала не нужно никого обгонять. Попробуй выполнить одно задание."
+      ],
+      [
+        "Выбери игру",
+        "Нажми «К заданиям» внизу. Выбери игру из списка, прочитай условие и нажми на карточку игры."
+      ]
+    ]
+  },
+  "en": {
+    "skip": "Skip",
+    "back": "Back",
+    "next": "Next",
+    "done": "See tasks",
+    "steps": [
+      [
+        "Your first game",
+        "Hi! Let’s pick one game from today’s tasks. After you play, check this jar to see how many coins you’ve collected."
+      ],
+      [
+        "Your rank",
+        "This shows where you stand among other players. You don’t need to beat anyone to get started. Just try one task."
+      ],
+      [
+        "Pick a game",
+        "Tap “See tasks” below. Pick a game from the list, read the goal, then tap the game card."
+      ]
+    ]
+  }
 };
+
+function Guide({ text, source, reduced }: { text: string; source?: number; reduced: boolean }) {
+  const player = useAudioPlayer(source ?? null, {updateInterval: 80});
+  const status = useAudioPlayerStatus(player);
+  const [count, show] = useState(reduced ? text.length : 1);
+  useEffect(() => {
+    if (source) player.play();
+  }, [source, player]);
+  useEffect(() => {
+    if (reduced) { show(text.length); return; }
+    if (source && status.duration > 0) {
+      show(status.didJustFinish ? text.length : Math.ceil(text.length * status.currentTime / status.duration));
+      return;
+    }
+    const timer = setInterval(() => show(n => {
+      if (n >= text.length) clearInterval(timer);
+      return Math.min(n + 2, text.length);
+    }), 40);
+    return () => clearInterval(timer);
+  }, [text, reduced, source, status.duration, status.currentTime, status.didJustFinish]);
+  return <View style={{flexDirection:'row',gap:10,marginTop:8}}>
+    <View>
+      <Image source={require('../../assets/tour/guide.jpg')} style={{width:76,height:82,borderRadius:20}} />
+      {source ? <Pressable accessibilityRole="button" accessibilityLabel={status.playing ? "Ⅱ" : "▶"} onPress={() => {
+        if (status.playing) player.pause();
+        else if (status.didJustFinish || status.currentTime >= status.duration - .1) void player.seekTo(0).then(() => player.play());
+        else player.play();
+      }}><AppText style={{textAlign:'center',padding:10}}>{status.playing ? 'Ⅱ' : '▶'}</AppText></Pressable> : null}
+    </View>
+    <View style={{flex:1}}><AppText accessibilityLabel={text} style={styles.body}>{text.slice(0,count)}<Text style={{color:"transparent"}}>{text.slice(count)}</Text></AppText></View>
+  </View>;
+}
 type Target = RefObject<View | null>;
 export function HomeTutorial({ targets, scrollRef, scrollY, onActiveChange }: {
   targets: Target[]; scrollRef: RefObject<ScrollView | null>; scrollY: RefObject<number>; onActiveChange: (active: boolean) => void;
@@ -91,28 +174,36 @@ export function HomeTutorial({ targets, scrollRef, scrollY, onActiveChange }: {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     opacity.setValue(0);
-    const measure = () => targets[step].current?.measureInWindow((x, y, w, h) => {
+    const fallback = setTimeout(() => {
+      if (cancelled) return;
+      cardX.setValue((width - Math.min(width >= 1000 ? 360 : 440, width - 32)) / 2);
+      cardY.setValue(Math.max(8, (height - cardHeight) / 2));
+      opacity.setValue(1);
+      setReady(true);
+    }, 1500);
+    const measure = () => targets[[0,2,1][step]].current?.measureInWindow((x, y, w, h) => {
       if (cancelled || w <= 0 || h <= 0) return;
+      clearTimeout(fallback);
       const top = Math.max(12, Math.min(y - 6, height - 290));
       const values = { x: Math.max(8, x - 6), y: top, w: Math.min(w + 12, width - 16), h: Math.max(36, Math.min(h + 12, height - (width >= 1000 ? 24 : cardHeight + 40) - top)) };
       Animated.parallel(Object.entries(values).map(([name, value]) => Animated.timing(bounds[name as keyof typeof bounds], { toValue: value, duration: reduced || !ready ? 0 : 280, useNativeDriver: false }))).start();
       const cardWidth = Math.min(width >= 1000 ? 360 : 440, width - 32);
       Animated.parallel([
-        Animated.timing(cardX, { toValue: width >= 1000 && step < 2 ? (step === 0 ? width - cardWidth - 28 : 28) : (width - cardWidth) / 2, duration: reduced || !ready ? 0 : 280, useNativeDriver: false }),
-        Animated.timing(cardY, { toValue: width >= 1000 && step < 2 ? Math.min(120, height - cardHeight - 24) : height - cardHeight - 24, duration: reduced || !ready ? 0 : 280, useNativeDriver: false })
+        Animated.timing(cardX, { toValue: width >= 1000 && step !== 1 ? (step === 0 ? width - cardWidth - 28 : 28) : (width - cardWidth) / 2, duration: reduced || !ready ? 0 : 280, useNativeDriver: false }),
+        Animated.timing(cardY, { toValue: width >= 1000 && step !== 1 ? Math.min(120, height - cardHeight - 24) : height - cardHeight - 24, duration: reduced || !ready ? 0 : 280, useNativeDriver: false })
       ]).start();
       setReady(true);
       Animated.timing(opacity, { toValue: 1, duration: reduced ? 0 : 220, useNativeDriver: Platform.OS !== "web" }).start();
       AccessibilityInfo.announceForAccessibility(`${step + 1} / 3. ${c.steps[step][0]}. ${c.steps[step][1]}`);
     });
     timer = setTimeout(() => {
-      targets[step].current?.measureInWindow((_x, y) => {
+      targets[[0,2,1][step]].current?.measureInWindow((_x, y) => {
         if (cancelled) return;
         scrollRef.current?.scrollTo({ y: Math.max(0, scrollY.current + y - 80), animated: !reduced });
         timer = setTimeout(measure, reduced ? 50 : 450);
       });
     }, 100);
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => { cancelled = true; clearTimeout(timer); clearTimeout(fallback); };
     // Target refs are stable; measuring again is needed only for the active step or viewport.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, step, width, height, reduced, language, cardHeight]);
@@ -132,16 +223,16 @@ export function HomeTutorial({ targets, scrollRef, scrollY, onActiveChange }: {
       </> : <View style={[StyleSheet.absoluteFill, styles.shade]} />}
       <Animated.View onLayout={event => setCardHeight(event.nativeEvent.layout.height)} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, left: cardX, top: cardY, opacity: ready ? 1 : 0, width: Math.min(width >= 1000 ? 360 : 440, width - 32), maxHeight: height * 0.5 }]}>
         <ScrollView bounces={false}>
-          <AppText muted style={styles.label}>{copyContent(c.label)} · {copyContent(step + 1)} / 3</AppText>
+          <AppText muted style={styles.label}>Logic Coin · {step + 1} / 3</AppText>
           <Animated.View style={{ opacity }}>
             <AppText accessibilityRole="header" style={styles.title}>{copyContent(c.steps[step][0])}</AppText>
-            <AppText muted style={styles.body}>{copyContent(c.steps[step][1])}</AppText>
+            {active && ready ? <Guide key={language + step} text={c.steps[step][1]} source={clips[language + "-"+ (step+1)]} reduced={reduced} /> : null}
           </Animated.View>
         </ScrollView>
         <View style={styles.actions}>
           <Pressable accessibilityRole="button" onPress={finish} style={styles.secondary}><AppText muted>{copyContent(c.skip)}</AppText></Pressable>
           {step > 0 ? <Pressable accessibilityRole="button" onPress={() => setStep(s => s - 1)} style={styles.secondary}><AppText>{copyContent(c.back)}</AppText></Pressable> : null}
-          <Pressable accessibilityRole="button" disabled={!ready} onPress={() => step === 2 ? finish() : setStep(s => s + 1)} style={({ pressed }) => [styles.next, { backgroundColor: theme.primary, opacity: pressed ? 0.82 : 1 }]}><AppText color={String(theme.onPrimary)} style={{ fontWeight: "700" }}>{copyContent(step === 2 ? c.done : c.next)}</AppText></Pressable>
+          <Pressable accessibilityRole="button" disabled={!ready} onPress={() => { if (step === 2) { finish(); router.push("/challenges" as never); } else setStep(s => s + 1); }} style={({ pressed }) => [styles.next, { backgroundColor: theme.primary, opacity: pressed ? 0.82 : 1 }]}><AppText color={String(theme.onPrimary)} style={{ fontWeight: "700" }}>{copyContent(step === 2 ? c.done : c.next)}</AppText></Pressable>
         </View>
       </Animated.View>
     </View>
@@ -150,8 +241,8 @@ export function HomeTutorial({ targets, scrollRef, scrollY, onActiveChange }: {
 const styles = StyleSheet.create({
   shade: { position: "absolute", backgroundColor: "rgba(16,37,27,0.68)" },
   highlight: { position: "absolute", borderWidth: 3, borderRadius: 24 },
-  card: { position: "absolute", alignSelf: "center", borderRadius: 26, borderWidth: 1, padding: 22, gap: 18 },
+  card: { position: "absolute", alignSelf: "center", borderRadius: 26, borderWidth: 1, padding: 14, gap: 10 },
   label: { fontSize: 12, lineHeight: 18 }, title: { fontSize: 24, lineHeight: 30, fontWeight: "800", marginTop: 12 },
-  body: { fontSize: 15, lineHeight: 22, marginTop: 10 }, actions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  secondary: { paddingVertical: 12, paddingHorizontal: 4 }, next: { paddingVertical: 12, paddingHorizontal: 20, borderRadius: 22 }
+  body: { fontSize: 15, lineHeight: 22, marginTop: 10 }, actions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 4 },
+  secondary: { paddingVertical: 12, paddingHorizontal: 4 }, next: { paddingVertical: 12, paddingHorizontal: 12, borderRadius: 22 }
 });
