@@ -37,10 +37,11 @@ export function Pet({step,target,next,inside=false,empty=false}:{step:number;tar
  useEffect(()=>{
   if(source)audio.play();
   if(reduced){setCount(text.length);return}
+  const duration={ru:[0,7811,9169,7471,7236,8673,10449],uz:[0,7967,9169,8281,7158,8829,11964],en:[0,7314,7889,7158,6348,7079,9247]}[language][step];
   let n=0;
-  const timer=setInterval(()=>{setCount(++n);if(n>=text.length)clearInterval(timer)},26);
+  const timer=setInterval(()=>{setCount(++n);if(n>=text.length)clearInterval(timer)},source?duration*.88/text.length:26);
   return()=>clearInterval(timer);
- },[text,reduced,source,audio]);
+ },[text,reduced,source,audio,language,step]);
  useEffect(()=>{
   let live=true;
   const measure=()=>target.current?.measureInWindow((x,y,w,h)=>{
@@ -68,7 +69,7 @@ export function Pet({step,target,next,inside=false,empty=false}:{step:number;tar
  const to=Math.max(from,above?bottom:Math.min(bottom,top-5));
  const advance=()=>{if(lock.current)return;lock.current=true;next()};
  const body=<View style={[StyleSheet.absoluteFill,{zIndex:9999,elevation:60}]} ref={root} collapsable={false} onLayout={e=>setSize({w:e.nativeEvent.layout.width,h:e.nativeEvent.layout.height})}>
-  <Pressable style={StyleSheet.absoluteFill} onPress={advance} accessibilityRole="button" accessibilityLabel={text+' '+lines[0]}>
+  <Pressable style={StyleSheet.absoluteFill} onPress={advance} accessibilityRole="button" accessibilityLabel={text+' '+(language==='uz'&&step===4?'Boshlash':lines[0])}>
    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
     <View style={[styles.dim,{top:0,left:0,right:0,height:from}]}/>
     <View style={[styles.dim,{top:from,left:0,width:x,height:to-from}]}/>
@@ -79,7 +80,7 @@ export function Pet({step,target,next,inside=false,empty=false}:{step:number;tar
      <View style={{backgroundColor:'#fffefa',borderRadius:23,padding:15,flex:1,marginLeft:6}}>
       <View style={{position:'absolute',top:'49%',left:-13,borderRightWidth:17,borderTopWidth:10,borderBottomWidth:10,borderColor:'transparent',borderRightColor:'#fffefa'}}/>
       <Text maxFontSizeMultiplier={1.25} style={{fontSize:W<360?14:16,lineHeight:W<360?19:22,color:'#102e24',fontWeight:'600'}}>{text.slice(0,count)}<Text style={{color:'transparent'}}>{text.slice(count)}</Text></Text>
-      <View style={{alignSelf:'flex-end',borderRadius:22,paddingVertical:11,paddingHorizontal:21,marginTop:12,backgroundColor:'#046648'}}><Text style={{color:'#fff',fontWeight:'700',fontSize:15}}>{lines[0]} →</Text></View>
+      <View style={{alignSelf:'flex-end',borderRadius:22,paddingVertical:11,paddingHorizontal:21,marginTop:12,backgroundColor:'#046648'}}><Text style={{color:'#fff',fontWeight:'700',fontSize:15}}>{(language==='uz'&&step===4?'Boshlash':lines[0])} →</Text></View>
      </View>
     </View>
    </View>
