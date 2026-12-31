@@ -1,3 +1,4 @@
+import { incomeRouter } from "./player-income.routes.js";
 import { verifyMonetagPostback } from "../services/monetag.service.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -41,6 +42,7 @@ router.get("/monetag/postback", async (request, response) => {
   response.json({ data: await verifyMonetagPostback(query.data) });
 });
 
+router.use(incomeRouter);
 router.use(requireAuth);
 
 router.get("/rewarded/offer", async (request, response) => {

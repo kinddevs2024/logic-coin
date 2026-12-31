@@ -35,6 +35,7 @@ import { inboxApi } from "@/lib/api";
 import { inboxNotificationIds } from "@/lib/inbox-notification-tray";
 import { setPushStatus } from "@/lib/push-status";
 import { NotificationInbox } from "@/components/notification-inbox";
+import { useRevenueSync } from "@/lib/revenue-sync";
 import { useAppStore } from "@/store/app-store";
 
 // Expo Router manages the native splash until the root view is available.
@@ -58,6 +59,7 @@ export default function RootLayout() {
   const authMode = useAppStore((state) => state.authMode);
   const accessToken = useAppStore((state) => state.accessToken);
   const accountId = useAppStore((state) => state.user.id);
+  useRevenueSync(hydrated && authMode === "authenticated" ? accountId : "", accessToken);
   const notificationsEnabled = useAppStore(
     (state) => state.notificationsEnabled,
   );

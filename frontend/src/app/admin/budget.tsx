@@ -1,3 +1,4 @@
+import { PlayerIncome } from "@/components/admin/player-income";
 import { AdminPressable as Pressable } from "@/components/admin/admin-primitives";
 import { useUiCopy , CopyTextInput as TextInput } from "@/components/localized-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -41,6 +42,7 @@ export default function AdminBudgetScreen() {
         }
       />
 
+      <PlayerIncome token={adminToken} />
       <AdminDataState loading={budgetQuery.isPending} error={budgetQuery.error} onRetry={() => void budgetQuery.refetch()} />
       {budgetQuery.data ? <BudgetContent budget={budgetQuery.data} /> : null}
     </View>

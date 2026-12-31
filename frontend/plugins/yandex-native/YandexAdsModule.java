@@ -75,6 +75,65 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
     return "YandexAds";
   }
 
+  private static volatile String revenueAccount;
+  private static android.content.SharedPreferences pending;
+  @ReactMethod
+  public void bindRevenueAccount(String account) {
+    synchronized (YandexAdsModule.class) {
+      pending = getReactApplicationContext().getSharedPreferences("lc-impressions-v1", 0);
+      revenueAccount = account != null && account.matches("[a-f0-9]{24}") ? account : null;
+    }
+  }
+
+  static final class Impression {
+    private final String account = revenueAccount;
+    private final String id = java.util.UUID.randomUUID().toString();
+    private boolean saved;
+
+    void record(String format, @Nullable com.yandex.mobile.ads.common.ImpressionData data) {
+      if (account == null || data == null) return;
+      try {
+        org.json.JSONObject info = new org.json.JSONObject(data.getRawData());
+        if (info.optString("ad_unit_id").startsWith("demo-") || BuildConfig.DEBUG) return;
+        double usd = info.optDouble("revenueUSD", Double.NaN);
+        if (!Double.isFinite(usd) || usd < 0 || usd > 10) return;
+        String row = new org.json.JSONObject().put("id", id).put("format", format)
+            .put("time", System.currentTimeMillis()).put("nanoUsd", Math.round(usd * 1e9))
+            .put("precision", info.optString("precision", "unknown")).toString();
+        synchronized (YandexAdsModule.class) {
+          if (saved || !account.equals(revenueAccount) || pending == null) return;
+          if (pending.getAll().size() >= 500) return;
+          pending.edit().putString(account + "." + id, row).apply();
+          saved = true;
+        }
+      } catch (Exception ignored) { Log.w(TAG, "Skipped invalid ad measurement"); }
+    }
+  }
+
+  @ReactMethod
+  public void readRevenue(String account, Promise promise) {
+    org.json.JSONArray rows = new org.json.JSONArray();
+    synchronized (YandexAdsModule.class) {
+      if (pending != null && account != null && account.equals(revenueAccount)) {
+        for (java.util.Map.Entry<String, ?> entry : pending.getAll().entrySet()) {
+          if (entry.getKey().startsWith(account + ".")) rows.put(entry.getValue());
+          if (rows.length() == 50) break;
+        }
+      }
+    }
+    promise.resolve(rows.toString());
+  }
+
+  @ReactMethod
+  public void ackRevenue(String account, com.facebook.react.bridge.ReadableArray ids) {
+    synchronized (YandexAdsModule.class) {
+      if (pending == null || account == null || !account.equals(revenueAccount)) return;
+      android.content.SharedPreferences.Editor edit = pending.edit();
+      for (int i = 0; i < ids.size(); i++) edit.remove(account + "." + ids.getString(i));
+      edit.apply();
+    }
+  }
+
   @ReactMethod
   public void initialize(String requestedAdUnitId, boolean enableLogging, Promise promise) {
     mainHandler.post(() -> {
@@ -128,6 +187,7 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void showInterstitial(Promise promise) {
+    final Impression measurement = new Impression();
     mainHandler.post(() -> {
       if (interstitialAd == null) {
         loadInterstitialInternal();
@@ -163,7 +223,9 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
         public void onAdClicked() {}
 
         @Override
-        public void onAdImpression(@Nullable com.yandex.mobile.ads.common.ImpressionData impressionData) {}
+        public void onAdImpression(@Nullable com.yandex.mobile.ads.common.ImpressionData impressionData) {
+          measurement.record("interstitial", impressionData);
+        }
       });
       try {
         ad.show(activity);
@@ -177,6 +239,7 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void showAppOpen(Promise promise) {
+    final Impression measurement = new Impression();
     mainHandler.post(() -> {
       // A failed preload must not leave this format unavailable for the rest
       // of the session. Prepare again at the next eligible foreground boundary.
@@ -218,7 +281,9 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
         public void onAdClicked() {}
 
         @Override
-        public void onAdImpression(@Nullable com.yandex.mobile.ads.common.ImpressionData impressionData) {}
+        public void onAdImpression(@Nullable com.yandex.mobile.ads.common.ImpressionData impressionData) {
+          measurement.record("open", impressionData);
+        }
       });
       try {
         ad.show(activity);
@@ -237,6 +302,7 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void showRewarded(Promise promise) {
+    final Impression measurement = new Impression();
     mainHandler.post(() -> {
       if (showing) {
         promise.reject("already_showing", "A Yandex rewarded ad is already showing");
@@ -293,6 +359,7 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
 
         @Override
         public void onAdImpression(@Nullable com.yandex.mobile.ads.common.ImpressionData impressionData) {
+          measurement.record("rewarded", impressionData);
         }
 
         @Override
