@@ -1,3 +1,4 @@
+import { ProfilePosts } from "@/components/posts/screen";
 import {sourceChatRoute} from "@/lib/player-profile-navigation";
 import { useCallback, useMemo, useState } from "react";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
@@ -168,6 +169,7 @@ export default function PlayerProfileScreen() {
           )}
         </View>
       ) : null}
+      {p && !p.blocked ? <ProfilePosts id={p.id} /> : null}
       {canManage && token && (!query.isPending || p) ? (
         <ChatAction title={manage.open} icon="shield-checkmark-outline" onPress={() => setEditing({ id, token })} />
       ) : null}

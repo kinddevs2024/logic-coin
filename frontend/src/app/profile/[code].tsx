@@ -1,3 +1,4 @@
+import { ProfilePosts } from "@/components/posts/screen";
 import { useUiCopy } from "@/components/localized-native";
 
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -56,6 +57,7 @@ export default function PublicProfileScreen() {
           <AppButton icon="chatbubble-outline" onPress={() => router.push(`/player/${profile.id}` as never)}>{copyText("Написать")}</AppButton>
           <View style={styles.countryLine}><CountryFlagBadge countryCode={profile.countryCode} size={19} /><AppText muted>{copyContent(countryName(profile.countryCode))}</AppText></View>
         </GlassSurface>
+      <ProfilePosts id={profile.id} />
         <View style={styles.grid}>
           <Stat icon="wallet-outline" label="Баланс" value={formatMoney(profile.balanceUnits)} />
           <Stat icon="diamond-outline" label="Монеты" value={String(profile.coinBalance)} />

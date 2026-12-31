@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import type { GestureResponderEvent } from "react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { AppText } from "@/components/app-text";
@@ -10,7 +12,9 @@ const copy = {
   uz: { approved: "Pul yechish tasdiqlandi", detail: "Ma’muriyat pul yechish so‘rovini tasdiqladi", profile: "Profilni ochish" },
   en: { approved: "Withdrawal approved", detail: "The administration approved the withdrawal request", profile: "Open profile" },
 };
-export function WithdrawalSystemMessage({ event, createdAt, onProfile }: {
+export function WithdrawalSystemMessage({ children, onPress, event, createdAt, onProfile }: {
+  children?: ReactNode;
+  onPress?: (event: GestureResponderEvent) => void;
   event: WithdrawalSystemEvent; createdAt: string; onProfile: (id: string) => void;
 }) {
   const theme = useAppTheme();
@@ -21,18 +25,19 @@ export function WithdrawalSystemMessage({ event, createdAt, onProfile }: {
   const border = /^#[a-f\d]{6}$/i.test(success) ? `${success}55` : theme.border;
   const amount = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 }).format(event.amountCents / 100);
   return <View style={styles.row} testID="withdrawal-system-message">
-    <View style={[styles.card, { backgroundColor: tint, borderColor: border }]}>
+    <Pressable disabled={!onPress} onPress={onPress} style={[styles.card, { backgroundColor: tint, borderColor: border }]}>
       <View style={styles.heading}>
         <Ionicons name="checkmark-circle-outline" size={16} color={success} />
         <AppText style={styles.label} color={success}>{c.approved}</AppText>
       </View>
-      <Pressable accessibilityRole="link" accessibilityLabel={`${c.profile}: ${event.recipientName}`} onPress={() => onProfile(event.recipientId)} hitSlop={8} style={({ pressed }) => [styles.recipient, pressed && { opacity: 0.65 }]}>
+      <Pressable accessibilityRole="link" accessibilityLabel={`${c.profile}: ${event.recipientName}`} onPress={e => { e.stopPropagation(); onProfile(event.recipientId); }} hitSlop={8} style={({ pressed }) => [styles.recipient, pressed && { opacity: 0.65 }]}>
         <AppText style={styles.name}>{event.recipientName}</AppText>
       </Pressable>
       <AppText style={styles.amount} color={success}>{amount}</AppText>
       <AppText muted style={styles.detail}>{c.detail}</AppText>
       <AppText muted style={styles.time}>{new Date(createdAt).toLocaleTimeString(language === "uz" ? "uz-UZ" : language === "ru" ? "ru-RU" : "en-US", { hour: "2-digit", minute: "2-digit", hour12: false })}</AppText>
-    </View>
+      {children}
+    </Pressable>
   </View>;
 }
 const styles = StyleSheet.create({

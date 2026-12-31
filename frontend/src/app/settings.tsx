@@ -1,3 +1,4 @@
+import { AccountSecuritySettings } from "@/components/account-security-settings";
 import {stepTo} from "@/components/petpal";
 import { chatPhotoData } from "@/lib/chat-photo-data";
 import { AccountPanel, AccountActions } from "@/components/account-panel";
@@ -149,6 +150,11 @@ export default function SettingsScreen() {
       />
 
       <AccountPanel />
+      <AccountSecuritySettings />
+      <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/posts", params:{section:"liked"}} as never)} style={{flexDirection:"row",alignItems:"center",gap:10,padding:16}}>
+        <Ionicons name="heart-outline" size={21} color={String(theme.primary)} />
+        <AppText>{language==="ru"?"Понравившиеся посты":language==="uz"?"Yoqtirgan postlar":"Liked posts"}</AppText>
+      </Pressable>
       <View
         style={[styles.settingsGrid, isDesktop && styles.settingsGridDesktop]}
       >

@@ -26,10 +26,11 @@ const destinations: Readonly<Record<string, TabMeta>> = {
   index: { label: "tabs.home", icon: "home-outline" },
   challenges: { label: "tabs.challenges", icon: "flash-outline" },
   games: { label: "tabs.games", icon: "game-controller-outline" },
+  posts: { label: "tabs.posts", icon: "newspaper-outline" },
   messages: { label: "tabs.messages", icon: "chatbubbles-outline" },
 };
 
-const barHeight = 68;
+const barHeight = 56;
 const innerInset = 4;
 const direction = I18nManager.isRTL ? -1 : 1;
 const settle = { duration: 130, easing: Easing.out(Easing.cubic) };
@@ -180,7 +181,7 @@ export function AndroidTabBar({ state, navigation, foldedTabs, reducedMotion }: 
                         <AppText style={[styles.badgeText, { color: theme.onPrimary }]}>{unread > 99 ? "99+" : unread}</AppText>
                       </View>
                     )}
-                    {!folded && <AppText numberOfLines={1} color={color} style={styles.label}>{label}</AppText>}
+
                   </View>
                 </Pressable>
               );
@@ -209,7 +210,7 @@ function Glass({ theme, raised = false }: { theme: ThemeTokens; raised?: boolean
 const styles = StyleSheet.create({
   location: { position: "absolute", alignItems: "center" },
   bar: { height: barHeight, paddingHorizontal: innerInset, flexDirection: "row", alignItems: "center", alignSelf: "flex-start" },
-  selector: { position: "absolute", start: innerInset, top: 4, height: 60 },
+  selector: { position: "absolute", start: innerInset, top: 4, height: barHeight - 8 },
   glass: { borderWidth: 1, borderRadius: 36, overflow: "hidden" },
   cell: { flex: 1, alignItems: "center", justifyContent: "center", height: barHeight, minWidth: 0 },
   glyph: { alignItems: "center", gap: 3, maxWidth: "100%", paddingHorizontal: 2 },

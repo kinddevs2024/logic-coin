@@ -1,10 +1,11 @@
+import { SharedPost } from "@/components/posts/shared-post";
 import { MessagePressable } from "./message-pressable";
-import { SystemMessageReactions } from "./system-message-reactions";
+import { MessageReactions } from "./system-message-reactions";
 import { RaffleWinnerSystemMessage } from "./raffle-winner-system-message";
 import { WithdrawalSystemMessage } from "./withdrawal-system-message";
 import { VideoPlayer } from "./video-player";
 import { isChatVideo } from "@/lib/chat-video";
-import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from "react-native-reanimated";
+import Animated, { FadeIn, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from "react-native-reanimated";
 
 import { memo } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
@@ -27,7 +28,7 @@ import { VoicePlayer } from "./voice-player";
 import type { ChatAnchor } from "./chat-popover";
 const reactionLayout = LinearTransition.duration(220).reduceMotion(ReduceMotion.System);
 const reactionEntering = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
-const reactionExiting = FadeOut.duration(140).reduceMotion(ReduceMotion.System);
+
 const checkEntering = ZoomIn.duration(140).withInitialValues({ transform: [{ scale: 0.66 }] }).reduceMotion(ReduceMotion.System);
 const checkExiting = ZoomOut.duration(110).reduceMotion(ReduceMotion.System);
 
@@ -68,6 +69,7 @@ export const ChatBubble = memo(function ChatBubble({
   const theme = useAppTheme(),
     c = useChatCopy();
   const timeFormat = useAppStore(state => state.timeFormat);
+  const selfName=useAppStore(state=>state.user.name);
   if (item.system && !item.deleted) return (
     <MessagePressable
       nativeID={`chat-seq-${item.seq}`}
@@ -80,16 +82,20 @@ export const ChatBubble = memo(function ChatBubble({
     >
       <View pointerEvents={selecting ? "none" : "auto"}>
         {item.system.kind === "raffle_winner"
-          ? <RaffleWinnerSystemMessage event={item.system} createdAt={item.createdAt} onProfile={onProfile} />
-          : <WithdrawalSystemMessage event={item.system} createdAt={item.createdAt} onProfile={onProfile} />}
-        <SystemMessageReactions item={item} onActions={onActions} />
+          ? <RaffleWinnerSystemMessage event={item.system} createdAt={item.createdAt} onProfile={onProfile}><MessageReactions item={item} /></RaffleWinnerSystemMessage>
+          : <WithdrawalSystemMessage event={item.system} createdAt={item.createdAt} onProfile={onProfile}><MessageReactions item={item} /></WithdrawalSystemMessage>}
+
       </View>
       {selected ? <Animated.View pointerEvents="none" entering={checkEntering} exiting={checkExiting} style={styles.selectionMark}><Ionicons name="checkmark-circle" size={21} color={String(theme.primary)} /></Animated.View> : null}
     </MessagePressable>
   );
+  // Older shares were stored as a standalone first-party URL.
+  const postId = item.postId ?? (!item.deleted && !item.attachments.length
+    ? /^https:\/\/logic-coin\.online\/posts\?post=([a-f0-9]{24})$/i.exec(item.text?.trim() ?? "")?.[1]
+    : undefined);
   const hasVoice = !item.deleted && item.attachments.some(file => file.kind === "voice");
   const voiceOnly = hasVoice && item.attachments.length === 1 && !item.text;
-  const inlineTime = Boolean(item.text) && !item.pending && !item.deleted && !item.attachments.length && !item.reactions.length && !item.edited && !item.pinned && item.viewCount === undefined;
+  const inlineTime = !postId && Boolean(item.text) && !item.pending && !item.deleted && !item.attachments.length && !item.reactions.length && !item.edited && !item.pinned && item.viewCount === undefined;
   const time = new Date(item.createdAt).toLocaleTimeString(timeFormat === "24" ? "en-GB" : "en-US", { hour: "2-digit", minute: "2-digit", hour12: timeFormat !== "24" }).replace(/\s/g, "\u00a0");
   return (
     <Animated.View entering={reactionEntering} layout={reactionLayout}
@@ -198,7 +204,7 @@ export const ChatBubble = memo(function ChatBubble({
                 </View>
               ),
             )}
-            {item.text ? (
+            {postId ? <SharedPost id={postId} sender={item.sender.name} destination={room.kind==="direct"&&!item.own?selfName:room.title||room.peer?.name||c.title}/> : item.text ? (
               <AppText
                 color={String(theme.text)}
                 selectable
@@ -214,27 +220,7 @@ export const ChatBubble = memo(function ChatBubble({
           </>
         )}
         {!inlineTime ? <View style={[styles.footer, voiceOnly && !item.reactions.length && { position: "absolute", right: 10, bottom: 7 }]}>
-        {item.reactions.length ? (
-          <View style={styles.reactions}>
-            {[...new Set(item.reactions.map((r) => r.emoji))].map((emoji) => {
-              const reactions = item.reactions.filter(r => r.emoji === emoji);
-              const people = reactions.filter(r => r.user).slice(0, 3);
-              return (
-              <Animated.View entering={reactionEntering} exiting={reactionExiting} layout={reactionLayout}
-                key={emoji}
-                style={[styles.reaction, { backgroundColor: theme.background }]}
-              >
-                <AppText style={{fontSize: 16, lineHeight: 21}}>{emoji}</AppText>
-                {people.length ? <View style={{flexDirection: "row", paddingLeft: 3}}>
-                  {people.map((reaction, index) => <View key={reaction.userId} style={{marginLeft: index ? -5 : 0, borderRadius: 12, borderWidth: 1, borderColor: theme.background}}>
-                    <Avatar userId={reaction.userId} name={reaction.user!.name} avatarUrl={reaction.user!.avatarUrl} size={20} />
-                  </View>)}
-                </View> : null}
-                {reactions.length > people.length ? <AppText variant="caption">{people.length ? `+${reactions.length - people.length}` : reactions.length}</AppText> : null}
-              </Animated.View>
-            ); })}
-          </View>
-        ) : null}
+        <MessageReactions item={item} />
         <View style={styles.meta}>
           {item.viewCount !== undefined ? <Pressable disabled={!onViewers} accessibilityRole="button" accessibilityLabel={`${item.viewCount}`} onPress={event => {event.stopPropagation(); onViewers?.();}} style={{flexDirection:"row",alignItems:"center",gap:3}}><Ionicons name="eye-outline" size={13} color={String(theme.textMuted)}/><AppText variant="caption" muted>{item.viewCount}</AppText></Pressable> : null}
           {item.pinned ? (

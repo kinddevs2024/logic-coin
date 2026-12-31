@@ -1137,7 +1137,7 @@ function ConversationPaneContent({
                 })}
               />
             ) : null}
-            {!action.deleted && !action.system ? (
+            {!action.postId && !action.deleted && !action.system ? (
               <ChatAction
                 title={c.forward}
                 icon="arrow-redo-outline"
@@ -1151,7 +1151,7 @@ function ConversationPaneContent({
                 onPress={() => closeAction(() => { void run(() => share(action)); })}
               />
             ) : null}
-            {action.own && !action.deleted ? (
+            {!action.postId && action.own && !action.deleted ? (
               <ChatAction
                 title={c.edit}
                 icon="pencil-outline"

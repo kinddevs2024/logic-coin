@@ -77,7 +77,7 @@ const tabMeta: Record<
       | "tabs.home"
       | "tabs.challenges"
       | "tabs.games"
-      | "tabs.messages";
+      | "tabs.posts" | "tabs.messages";
     icon: ComponentProps<typeof Ionicons>["name"];
     activeIcon: ComponentProps<typeof Ionicons>["name"];
   }
@@ -97,6 +97,7 @@ const tabMeta: Record<
     icon: "game-controller-outline",
     activeIcon: "game-controller",
   },
+  posts: { label: "tabs.posts", icon: "newspaper-outline", activeIcon: "newspaper" },
   messages: {
     label: "tabs.messages",
     icon: "chatbubbles-outline",
@@ -552,8 +553,9 @@ export default function TabsLayout() {
   return (
     <Tabs tabBar={tabBar} screenLayout={screenLayout} screenOptions={screenOptions}>
       <Tabs.Screen name="index" />
-      <Tabs.Screen name="challenges" />
       <Tabs.Screen name="games" />
+      <Tabs.Screen name="challenges" />
+      <Tabs.Screen name="posts" />
       <Tabs.Screen name="messages" />
       <Tabs.Screen name="profile" options={{ href: null }} />
       <Tabs.Screen name="tasks" options={{ href: null }} />

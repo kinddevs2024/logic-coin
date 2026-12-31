@@ -1,3 +1,5 @@
+import { ProfileButton } from "@/components/account-controls";
+import { playerLevel } from "@/games/player-level";
 import { useUiCopy } from "@/components/localized-native";
 
 import { isGameVisible } from "@/constants/game-availability";
@@ -13,7 +15,7 @@ import { AppText } from "@/components/app-text";
 import { GameEconomyModal } from "@/components/game-economy";
 import { BottleThemes } from "@/games/bottle-flip/themes";
 import { GlassSurface } from "@/components/glass-surface";
-import { ScreenHeader } from "@/components/screen-header";
+
 import { gameCoverFor } from "@/constants/game-covers";
 import { GAME_BY_KEY, GAME_CATALOG, localizeGame, type LocalizedGame } from "@/constants/games";
 import { EMPTY_GAME_PROGRESS, type GameId, useGameProgressStore } from "@/games/progress-store";
@@ -70,15 +72,32 @@ function mapServerGame(entry: GameCatalogItem): LocalizedGame | null {
   };
 }
 
+function LevelBadge() {
+  const theme = useAppTheme();
+  const { language } = useTranslation();
+  const level = useGameProgressStore((state) => playerLevel(state.games));
+  const label = { ru: "Уровень", en: "Level", uz: "Daraja" }[language];
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={label + " " + level} testID="player-level"
+      style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}>
+      <Ionicons name="shield" size={43} color={String(theme.primary)} />
+      <AppText style={{ position: "absolute", top: 9, fontSize: 16, lineHeight: 22, color: theme.onPrimary, fontWeight: "900" }}>{level}</AppText>
+    </View>
+  );
+}
+
 function GamesHeader() {
   const { copyContent } = useUiCopy();
   const router = useRouter();
   const { language } = useTranslation();
 
   return (
-    <View><ScreenHeader
-      title={copy[language].title}
-    />{process.env.EXPO_PUBLIC_LOCAL_GAMES_PREVIEW === '1' && <Pressable accessibilityRole="button" onPress={() => router.push('/preview-games' as never)} style={{ padding: 18, backgroundColor: '#007A57', borderRadius: 18, marginBottom: 14 }}><AppText style={{ color: '#fff', textAlign: 'center', fontWeight: '800' }}>{copyContent(language === 'ru' ? 'Виселица — тест' : language === 'uz' ? 'So‘zni top — sinov' : 'Hangman — preview')}</AppText></Pressable>}</View>
+    <View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 22 }}>
+        <ProfileButton />
+        <AppText variant="title" numberOfLines={1} style={{ flex: 1 }}>{copyContent(copy[language].title)}</AppText>
+        <LevelBadge />
+      </View>{process.env.EXPO_PUBLIC_LOCAL_GAMES_PREVIEW === '1' && <Pressable accessibilityRole="button" onPress={() => router.push('/preview-games' as never)} style={{ padding: 18, backgroundColor: '#007A57', borderRadius: 18, marginBottom: 14 }}><AppText style={{ color: '#fff', textAlign: 'center', fontWeight: '800' }}>{copyContent(language === 'ru' ? 'Виселица — тест' : language === 'uz' ? 'So‘zni top — sinov' : 'Hangman — preview')}</AppText></Pressable>}</View>
   );
 }
 

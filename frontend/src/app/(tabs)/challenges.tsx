@@ -1,3 +1,4 @@
+import { ProfileButton } from "@/components/account-controls";
 import {Pet,useStep,stepTo} from '@/components/petpal';
 import {useIsFocused} from 'expo-router';
 import {useEffect,useRef} from 'react';
@@ -67,6 +68,7 @@ function AvailableChallengesScreen() {
   return (
     <AppFrame scrollRef={scroll} wide desktopNavigationInset contentStyle={styles.page} swipesDisabled={giftsOpen}>
       <View style={styles.header}>
+        <ProfileButton />
         <AppText variant="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.headerTitle}>{copyContent(c.title)}</AppText>
           <View style={styles.headerActions}>
           <Pressable hitSlop={4} accessibilityRole="button" accessibilityLabel={copyText(language === "ru" ? "История челленджей" : language === "uz" ? "Sinovlar tarixi" : "Challenge history")} onPress={() => router.push("/challenge-history" as never)}><GlassSurface variant="strong" style={styles.headerIcon}><Ionicons name="time-outline" size={18} color={String(theme.text)} /></GlassSurface></Pressable>

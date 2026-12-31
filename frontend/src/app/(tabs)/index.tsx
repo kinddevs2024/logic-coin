@@ -1,3 +1,5 @@
+import { LinearGradient } from "expo-linear-gradient";
+import { helpCenterContent } from "@/lib/help-center-content";
 import {Pet,useStep,stepTo} from '@/components/petpal';
 import { HomeActivityBlocks } from "@/components/home-activity-blocks";
 import { RaffleBanner } from "@/components/raffle-banner";
@@ -108,6 +110,18 @@ export default function HomeScreen() {
         </View>
         <View pointerEvents="auto" ref={rankingTarget} collapsable={false}><RankingPreview metric="yesterday" onPress={() => setLeaderboardOpen(true)} /></View>
         <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} style={[styles.headerSide, styles.headerSideEnd]}>
+          <View pointerEvents="auto" style={{flexDirection:"row",alignItems:"center",gap:4}}>
+          <Pressable accessibilityRole="button" accessibilityLabel={helpCenterContent[language].title} onPress={()=>router.push("/help-center" as never)}>
+          <LinearGradient testID="home-help" colors={["#5946de", "#9650f5", "#eb9cff"]}
+                    start={{ x: 0, y: 0.8 }} end={{ x: 1, y: 0 }}
+                    style={[{width:42,height:42,borderRadius:21,alignItems:"center",justifyContent:"center"}, { overflow: "hidden", borderWidth: 1, borderColor: "#ffffff99" }]}>
+                    <Ionicons name="help" color="white" size={29} />
+                    <Ionicons name="sparkles" color="white" size={11} style={{ position: "absolute", top: 5, right: 4 }} />
+                    <Ionicons name="star" color="#ffe9af" size={7} style={{ position: "absolute", bottom: 8, left: 5 }} />
+                    {[[7,12],[12,5],[34,25],[28,36],[9,21]].map(([x,y]) =>
+                      <View key={x} style={{ position: "absolute", left:x, top:y, width:2, height:2, borderRadius:1, backgroundColor:"white" }} />)}
+                  </LinearGradient>
+          </Pressable>
           <View pointerEvents="auto" ref={inboxButton} collapsable={false}><HomeBell
             onPress={() => {
               inboxButton.current?.measureInWindow((x, y, width, height) => {
@@ -115,7 +129,7 @@ export default function HomeScreen() {
                 setInboxOpen(true);
               });
             }}
-          /></View>
+          /></View></View>
         </View>
       </View>
     } contentStyle={styles.content} scrollRef={scrollRef} scrollProps={{ scrollEnabled: !tourActive, scrollEventThrottle: 16, onScroll: ({ nativeEvent }) => {

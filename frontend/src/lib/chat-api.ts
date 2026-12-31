@@ -50,6 +50,7 @@ export type WithdrawalSystemEvent = { kind: "withdrawal_approved"; recipientId: 
 export type RaffleWinnerSystemEvent = { kind: "raffle_winner"; recipientId: string; recipientName: string; raffleTitle: string; amountCents?: number; prizeText?: string };
 export type ChatCommentItem = {id:string;sender:ChatPerson;text:string;deleted:boolean;own:boolean;createdAt:string;reply:{id:string;sender:ChatPerson;text:string;deleted:boolean}|null};
 export type ChatItem = {
+  postId?: string;
   clientId?: string;
   pending?: boolean;
   viewCount?: number;
