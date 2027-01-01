@@ -1,3 +1,4 @@
+import { Button, Paper, Stack } from "@mui/material";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {View} from "react-native";
@@ -26,14 +27,8 @@ export default function AdminChatsScreen() {
   };
   return (
     <View style={{ gap: 16 }}>
-      <AdminPageHeader
-        title="Сообщения и жалобы"
-        description="Поддержка приходит личными переписками в аккаунт администратора. Здесь — сообщения, на которые пожаловались пользователи."
-      />
-      <ChatAction
-        title="Открыть переписки"
-        icon="chatbubbles-outline"
-        onPress={() => router.push("/messages" as never)}
+      <AdminPageHeader title="Сообщения и жалобы" description=""
+        action={<Button size="small" variant="outlined" onClick={() => router.push("/messages" as never)}>Переписки</Button>}
       />
       {error || query.isError ? (
         <AppText>{error || "Не удалось загрузить жалобы"}</AppText>
@@ -42,15 +37,8 @@ export default function AdminChatsScreen() {
         <AppText muted>Жалоб пока нет</AppText>
       ) : null}
       {query.data?.reports.map((report) => (
-        <View
-          key={report._id}
-          style={{
-            padding: 16,
-            gap: 9,
-            borderRadius: 20,
-            backgroundColor: "rgba(0,122,87,.08)",
-          }}
-        >
+        <Paper key={report._id} variant="outlined" sx={{ p: 1.75, borderRadius: 2.5 }}>
+          <Stack spacing={1}>
           <AppText variant="label">
             {report.userId?.name ?? "Пользователь"} ·{" "}
             {new Date(report.createdAt).toLocaleString()}
@@ -62,7 +50,7 @@ export default function AdminChatsScreen() {
           {report.resolvedAt ? (
             <AppText muted>Обработано</AppText>
           ) : (
-            <>
+            <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
               <ChatAction
                 title="Закрыть жалобу"
                 onPress={() => {
@@ -76,9 +64,10 @@ export default function AdminChatsScreen() {
                   void resolve(report._id, true);
                 }}
               />
-            </>
+            </Stack>
           )}
-        </View>
+          </Stack>
+        </Paper>
       ))}
     </View>
   );

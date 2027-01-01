@@ -4,16 +4,16 @@ import { useUiCopy } from "@/components/localized-native";
 /* eslint-disable react-hooks/immutability -- Reanimated shared values are mutable inside gesture worklets. */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Redirect, Tabs, useRouter, useGlobalSearchParams } from "expo-router";
+import { Redirect, Tabs, useRouter, useGlobalSearchParams } from "expo-router";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
   type ComponentProps,
   type KeyboardEvent,
-  type PropsWithChildren,
 } from "react";
 import {
   Platform,
@@ -21,7 +21,6 @@ import {
   Keyboard,
   ActivityIndicator,
   Pressable,
-  Image,
   StyleSheet,
   View,
   type ViewStyle,
@@ -29,10 +28,11 @@ import {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
-  Extrapolation,
   cancelAnimation,
+  Extrapolation,
   interpolate,
   runOnJS,
+  runOnUI,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -40,13 +40,9 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { createStore } from "zustand";
 
-import { AndroidTabBar, type FoldedTabs } from "@/components/android-tab-bar";
 import { AppText } from "@/components/app-text";
-import { GlassSurface } from "@/components/glass-surface";
 import { NavigationGlass } from "@/components/navigation-glass";
-import { NavigationBarScrollContext, NavigationBlurScene, useAndroidNavigationReducedMotion } from "@/components/navigation-blur-target";
 import { radii } from "@/constants/theme";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
@@ -57,19 +53,7 @@ import { useAppStore } from "@/store/app-store";
 type LogicTabBarProps = Parameters<
   NonNullable<ComponentProps<typeof Tabs>["tabBar"]>
 >[0];
-type ScreenLayout = NonNullable<ComponentProps<typeof Tabs>["screenLayout"]>;
-const screenOptions: NonNullable<ComponentProps<typeof Tabs>["screenOptions"]> = {
-  headerShown: false,
-  freezeOnBlur: Platform.OS !== "web",
-  animation: Platform.OS === "android" ? "none" : Platform.OS === "web" ? "fade" : "shift",
-  tabBarHideOnKeyboard: true,
-  sceneStyle: { backgroundColor: "transparent" },
-};
 
-const tabLensSpring = { damping: 19, stiffness: 190, mass: 0.72, overshootClamping: false };
-
-const PLAY_STORE_URL =
-  "https://play.google.com/store/apps/details?id=com.kinddevs.logiccoin";
 const tabMeta: Record<
   string,
   {
@@ -77,7 +61,8 @@ const tabMeta: Record<
       | "tabs.home"
       | "tabs.challenges"
       | "tabs.games"
-      | "tabs.posts" | "tabs.messages";
+      | "tabs.posts"
+      | "tabs.messages";
     icon: ComponentProps<typeof Ionicons>["name"];
     activeIcon: ComponentProps<typeof Ionicons>["name"];
   }
@@ -97,7 +82,11 @@ const tabMeta: Record<
     icon: "game-controller-outline",
     activeIcon: "game-controller",
   },
-  posts: { label: "tabs.posts", icon: "newspaper-outline", activeIcon: "newspaper" },
+  posts: {
+    label: "tabs.posts",
+    icon: "newspaper-outline",
+    activeIcon: "newspaper",
+  },
   messages: {
     label: "tabs.messages",
     icon: "chatbubbles-outline",
@@ -108,12 +97,13 @@ const tabMeta: Record<
 function LogicTabBar({ state, navigation }: LogicTabBarProps) {
   const params = useGlobalSearchParams<{chat?: string}>();
   const chatOpen = state.routes[state.index]?.name === "messages" && Boolean(params.chat);
-  const { copyText, copyContent } = useUiCopy();
+  const { copyText } = useUiCopy();
   const theme = useAppTheme();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { isDesktop, isWeb } = useResponsiveLayout();
   const reduceMotion = useReducedMotion();
+  const isAndroid = Platform.OS === "android";
   const chatToken = useAppStore(s => s.accessToken);
   const chatQuery = useQuery({ queryKey: ["chat-list", chatToken], enabled: Boolean(chatToken), queryFn: () => chatApi.list(chatToken!), staleTime: 60_000, refetchInterval: 60_000 });
   const chatUnread = chatQuery.data?.chats.reduce((sum, room) => sum + room.unread, 0) ?? 0;
@@ -131,81 +121,16 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
   const [barSize, setBarSize] = useState({ width: 0, height: 0 });
   const lensPosition = useSharedValue(activeIndex);
   const lensMorph = useSharedValue(0);
+  const lensSuspended = useRef(false);
   const dragOrigin = useSharedValue(activeIndex);
   const dragInProgress = useSharedValue(false);
   const lastDragEnd = useSharedValue(0);
   const mobileSlotWidth = Math.max(1, (barSize.width - 14) / visibleRoutes.length);
   const lensWidth = isDesktop ? Math.max(0, barSize.width - 18) : mobileSlotWidth;
-  const lensHeight = isDesktop ? 70 : 60;
-  const isAndroid = Platform.OS === "android";
-  const [interruptedRouteKey, setInterruptedRouteKey] = useState<string>();
-  const showSettledLens = isAndroid && interruptedRouteKey === focusedRouteKey;
-  const androidWindowFocused = useRef(true);
-  const requestedLensIndex = useRef<number | null>(null);
-  const lastTabPress = useRef<{ index: number; native: boolean; at: number }>(null);
-  const windowCanAnimateLens = useSharedValue(true);
-  const androidLensPreview = useSharedValue(false);
-  useEffect(() => {
-    if (Platform.OS !== "android") return;
-    const syncIndicator = (focused: boolean) => {
-      if (androidWindowFocused.current === focused) return;
-      androidWindowFocused.current = focused;
-      windowCanAnimateLens.value = focused;
-      androidLensPreview.value = false;
-      lastTabPress.current = null;
-      requestedLensIndex.current = null;
-      setInterruptedRouteKey(focusedRouteKey);
-      cancelAnimation(lensPosition);
-      cancelAnimation(lensMorph);
-      lensPosition.value = activeIndex;
-      lensMorph.value = 0;
-      dragOrigin.value = activeIndex;
-      dragInProgress.value = false;
-    };
-    const focus = AppState.addEventListener("focus", () => syncIndicator(true));
-    const blur = AppState.addEventListener("blur", () => syncIndicator(false));
-    const appState = AppState.addEventListener("change", state => syncIndicator(state === "active"));
-    return () => {
-      focus.remove();
-      blur.remove();
-      appState.remove();
-    };
-  }, [activeIndex, androidLensPreview, dragInProgress, dragOrigin, focusedRouteKey, lensMorph, lensPosition, windowCanAnimateLens]);
-
-  useEffect(() => {
-    if (interruptedRouteKey && interruptedRouteKey !== focusedRouteKey) {
-      setInterruptedRouteKey(undefined);
-    }
-  }, [focusedRouteKey, interruptedRouteKey]);
-
-  const animateLensTo = useCallback((index: number) => {
-    if (reduceMotion) {
-      lensPosition.value = index;
-      lensMorph.value = 0;
-      return;
-    }
-    lensMorph.value = 0;
-    lensMorph.value = withSequence(
-      withTiming(1, { duration: 145 }),
-      withTiming(0, { duration: 330 }),
-    );
-    lensPosition.value = withSpring(index, tabLensSpring);
-  }, [lensMorph, lensPosition, reduceMotion]);
+  const lensHeight = isDesktop ? 70 : 48;
 
   const selectVisibleRoute = useCallback(
-    (index: number, native = false) => {
-      if (isAndroid && !androidWindowFocused.current) return;
-      if (isAndroid) {
-        // A native tap and Pressable can report the same touch. Keep
-        // Pressable available for accessibility and keyboard activation.
-        const at = Date.now();
-        const previous = lastTabPress.current;
-        if (previous?.index === index && previous.native !== native && at - previous.at < 200) {
-          if (native && requestedLensIndex.current === null) androidLensPreview.value = false;
-          return;
-        }
-        lastTabPress.current = { index, native, at };
-      }
+    (index: number) => {
       const route = visibleRoutes[index];
       if (!route) return;
       const focused = route.key === focusedRouteKey;
@@ -215,17 +140,10 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
         canPreventDefault: true,
       });
       if (!focused && !event.defaultPrevented) {
-        if (isAndroid && (native || !showSettledLens)) {
-          requestedLensIndex.current = index;
-          if (!native) animateLensTo(index);
-        }
         navigation.navigate(route.name, route.params);
-      } else if (native) {
-        androidLensPreview.value = false;
-        animateLensTo(activeIndex);
       }
     },
-    [activeIndex, androidLensPreview, animateLensTo, focusedRouteKey, isAndroid, navigation, showSettledLens, visibleRoutes],
+    [focusedRouteKey, navigation, visibleRoutes],
   );
 
   const clearPointerFocus = useCallback(() => {
@@ -235,15 +153,74 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
     }
   }, []);
 
-  useEffect(() => {
-    androidLensPreview.value = false;
-    if (requestedLensIndex.current === activeIndex) {
-      requestedLensIndex.current = null;
+  const animateHighlight = useCallback((target: number, resume: boolean) => {
+    "worklet";
+    if (reduceMotion) {
+      lensPosition.value = target;
+      lensMorph.value = 0;
       return;
     }
-    requestedLensIndex.current = null;
-    animateLensTo(activeIndex);
-  }, [activeIndex, androidLensPreview, animateLensTo]);
+    if (resume && lensPosition.value === target) {
+      if (lensMorph.value !== 0) lensMorph.value = withTiming(0, { duration: 330 });
+      return;
+    }
+    if (!resume) lensMorph.value = 0;
+    lensMorph.value = withSequence(
+      withTiming(1, { duration: 145 }),
+      withTiming(0, { duration: 330 }),
+    );
+    lensPosition.value = withSpring(target, {
+      damping: 19,
+      stiffness: 190,
+      mass: 0.72,
+      overshootClamping: false,
+    });
+  }, [lensMorph, lensPosition, reduceMotion]);
+
+  useEffect(() => {
+    if (isAndroid && (lensSuspended.current || AppState.currentState === "background")) return;
+    runOnUI(animateHighlight)(activeIndex, false);
+  }, [activeIndex, animateHighlight, isAndroid]);
+
+  const resumeHighlight = useEffectEvent(() => {
+    runOnUI(animateHighlight)(activeIndex, true);
+  });
+
+  useEffect(() => {
+    if (!isAndroid) return;
+    let blurred = false;
+    let backgrounded = AppState.currentState === "background";
+    const syncWindow = () => {
+      // A full-screen overlay can take window focus without backgrounding the app.
+      const suspended = blurred || backgrounded;
+      if (lensSuspended.current === suspended) return;
+      lensSuspended.current = suspended;
+      if (suspended) {
+        cancelAnimation(lensPosition);
+        cancelAnimation(lensMorph);
+      } else {
+        resumeHighlight();
+      }
+    };
+    const blur = AppState.addEventListener("blur", () => {
+      blurred = true;
+      syncWindow();
+    });
+    const focus = AppState.addEventListener("focus", () => {
+      blurred = false;
+      syncWindow();
+    });
+    const appState = AppState.addEventListener("change", (state) => {
+      backgrounded = state !== "active";
+      syncWindow();
+    });
+    syncWindow();
+    return () => {
+      blur.remove();
+      focus.remove();
+      appState.remove();
+    };
+  }, [isAndroid, lensMorph, lensPosition]);
 
   const dragGesture = Gesture.Pan()
         .minDistance(12)
@@ -265,16 +242,13 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
           }
         })
         .onEnd(() => {
-          if (!dragInProgress.value) return;
           const target = Math.max(
             0,
             Math.min(visibleRoutes.length - 1, Math.round(lensPosition.value)),
           );
-          // The preview follows the finger. After release, only the router's
-          // focused route can commit the indicator to a different tab.
           lensPosition.value = reduceMotion
-            ? activeIndex
-            : withSpring(activeIndex, {
+            ? target
+            : withSpring(target, {
                 damping: 18,
                 stiffness: 205,
                 mass: 0.7,
@@ -284,34 +258,14 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
           runOnJS(clearPointerFocus)();
         })
         .onFinalize((_event, success) => {
-          if (!dragInProgress.value) return;
           // eslint-disable-next-line react-hooks/purity -- Gesture callback runs on pointer release, not during render.
-          lastDragEnd.value = Date.now();
+          if (dragInProgress.value) lastDragEnd.value = Date.now();
           dragInProgress.value = false;
           if (!success) {
             lensPosition.value = reduceMotion ? activeIndex : withSpring(activeIndex, { damping: 22, stiffness: 240 });
           }
           lensMorph.value = reduceMotion ? 0 : withTiming(0, { duration: 260 });
         });
-
-  const tapGesture = Gesture.Tap()
-    .maxDuration(260)
-    .maxDistance(12)
-    .onEnd((event, success) => {
-      if (!success || !windowCanAnimateLens.value || event.x < 7 || event.x >= barSize.width - 7) return;
-      const index = Math.min(visibleRoutes.length - 1, Math.floor((event.x - 7) / mobileSlotWidth));
-      if (index !== activeIndex && !reduceMotion) {
-        androidLensPreview.value = true;
-        lensMorph.value = withSequence(
-          withTiming(1, { duration: 145 }),
-          withTiming(0, { duration: 330 }),
-        );
-        lensPosition.value = withSpring(index, tabLensSpring);
-      }
-      runOnJS(selectVisibleRoute)(index, true);
-    });
-  const gesture = isAndroid && !isDesktop && barSize.width > 0 ? Gesture.Race(dragGesture, tapGesture) : dragGesture;
-  const settledLensStyle = useAnimatedStyle(() => ({ opacity: androidLensPreview.value ? 0 : 1 }));
 
   const lensStyle = useAnimatedStyle(() => {
     const stretch = interpolate(
@@ -323,7 +277,6 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
     return {
       width: lensWidth,
       height: lensHeight,
-      opacity: showSettledLens && !androidLensPreview.value ? 0 : 1,
       transform: [
         {
           translateX: isDesktop
@@ -334,14 +287,14 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
           translateY: isDesktop ? lensPosition.value * 76 : 0,
         },
         {
-          scaleX: isDesktop ? 1 + stretch * 0.025 : 1 + stretch * 0.08,
+          scaleX: isDesktop ? 1 + stretch * 0.048 : 1 + stretch * 0.08,
         },
         {
-          scaleY: isDesktop ? 1 + stretch * 0.08 : 1 + stretch * 0.025,
+          scaleY: 1 + stretch * 0.045,
         },
       ],
     };
-  }, [isDesktop, lensWidth, lensHeight, mobileSlotWidth, showSettledLens]);
+  }, [isDesktop, lensWidth, lensHeight, mobileSlotWidth]);
 
   if (keyboardOpen || chatOpen) return null;
   return (
@@ -357,7 +310,7 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
             ],
       ]}
     >
-      <GestureDetector gesture={gesture}>
+      <GestureDetector gesture={dragGesture}>
         <View
           collapsable={false}
           accessibilityRole="tablist"
@@ -375,22 +328,10 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
           ]}
         >
         <NavigationGlass width={barSize.width} height={barSize.height} />
-        {showSettledLens && barSize.width > 0 ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.liquidLens,
-              isDesktop ? { left: 8, top: 8 + activeIndex * 76 } : { left: 6 + activeIndex * mobileSlotWidth },
-              { width: lensWidth, height: lensHeight },
-              settledLensStyle,
-            ]}
-          >
-            <NavigationGlass variant="lens" width={lensWidth} height={lensHeight} />
-          </Animated.View>
-        ) : null}
         {barSize.width > 0 ? (
           <Animated.View
             pointerEvents="none"
+            testID={isAndroid ? "active-tab-highlight" : undefined}
             style={[
               styles.liquidLens,
               isDesktop && styles.liquidLensDesktop,
@@ -428,10 +369,16 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
                 },
               } : {})}
               onPress={() => {
-                // Web may dispatch a synthetic click after a pan. Native
-                // gesture recognition cancels the press without reading UI-thread state.
-                if (isWeb && (dragInProgress.value || Date.now() - lastDragEnd.value < 250)) return;
+                // RN Web can dispatch a synthetic click on the original tab
+                // after its pointer was released at the end of a pan gesture.
+                if (dragInProgress.value || Date.now() - lastDragEnd.value < 250) return;
                 selectVisibleRoute(index);
+              }}
+              onPressIn={() => {
+                if (focused && !reduceMotion) lensMorph.value = withTiming(1, { duration: 100 });
+              }}
+              onPressOut={() => {
+                if (focused && !reduceMotion) lensMorph.value = withSpring(0, { damping: 18, stiffness: 220 });
               }}
               onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
               style={({ pressed }) => [
@@ -445,75 +392,32 @@ function LogicTabBar({ state, navigation }: LogicTabBarProps) {
               >
                 <Ionicons
                   name={focused ? meta.activeIcon : meta.icon}
-                  size={22}
+                  size={26}
                   color={String(focused ? theme.primary : theme.textMuted)}
                 />
                 {route.name === "messages" && chatUnread > 0 ? <View style={{ position: "absolute", top: -3, right: 3, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, alignItems: "center", justifyContent: "center", backgroundColor: theme.primary }}><AppText style={{ fontSize: 9, lineHeight: 12, color: theme.onPrimary }}>{chatUnread > 99 ? "99+" : chatUnread}</AppText></View> : null}
-                <AppText
-                  variant="caption"
-                  color={String(focused ? theme.primary : theme.textMuted)}
-                  numberOfLines={1}
-                  style={[styles.tabLabel, focused && styles.activeLabel, focused && {textShadowColor: `${String(theme.primary)}33`}]}
-                >
-                  {copyContent(t(meta.label))}
-                </AppText>
               </Animated.View>
             </Pressable>
           );
         })}
         </View>
       </GestureDetector>
-      {isDesktop && isWeb ? (
-        <Link href={PLAY_STORE_URL} target="_blank" asChild>
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={copyText("Скачать Logic Coin в Google Play")}
-            accessibilityHint={copyText("Откроет страницу приложения в новой вкладке")}
-            style={({ pressed }) => [
-              styles.playStoreLink,
-              pressed && styles.playStoreLinkPressed,
-            ]}
-          >
-            <Image
-              source={require("../../../assets/store/google-play-ru.png")}
-              resizeMode="contain"
-              style={styles.playStoreBadge}
-            />
-          </Pressable>
-        </Link>
-      ) : null}
     </View>
   );
 }
 
 export default function TabsLayout() {
   const router = useRouter();
-  const { isTablet } = useResponsiveLayout();
-  const useHandsetBar = Platform.OS === "android" && !isTablet;
-  const reducedMotion = useAndroidNavigationReducedMotion(useHandsetBar);
-  const [foldedTabs] = useState(() => createStore<Record<string, boolean>>(() => ({})));
-  const tabBar = useCallback((props: LogicTabBarProps) => useHandsetBar
-    ? <AndroidTabBar {...props} foldedTabs={foldedTabs} reducedMotion={reducedMotion} />
-    : <LogicTabBar {...props} />, [foldedTabs, reducedMotion, useHandsetBar]);
-  const screenLayout = useCallback<ScreenLayout>(({ children, route }) => (
-    <NavigationBlurScene fadeOnFocus={useHandsetBar} reducedMotion={useHandsetBar ? reducedMotion : undefined}>
-      <TabScrollContext foldedTabs={useHandsetBar && tabMeta[route.name] ? foldedTabs : null} routeKey={route.key}>
-        {children}
-      </TabScrollContext>
-    </NavigationBlurScene>
-  ), [foldedTabs, reducedMotion, useHandsetBar]);
   const hydrated = useAppStore((state) => state.hydrated);
   const authMode = useAppStore((state) => state.authMode);
   const accessToken = useAppStore((state) => state.accessToken);
-  const userId = useAppStore((state) => state.user.id);
-  const role = useAppStore((state) => state.user.role);
-  const countryCode = useAppStore((state) => state.user.countryCode);
+  const user = useAppStore((state) => state.user);
   const postAuthLanguageUserId = useAppStore((state) => state.postAuthLanguageUserId);
   const syncBootstrap = useAppStore((state) => state.syncBootstrap);
   const logout = useAppStore((state) => state.logout);
   const bootstrap = useQuery({
     queryKey: ["bootstrap", accessToken],
-    enabled: authMode === "authenticated" && Boolean(accessToken) && (role === "admin" || Boolean(countryCode)),
+    enabled: authMode === "authenticated" && Boolean(accessToken) && (user.role === "admin" || Boolean(user.countryCode)),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -546,12 +450,21 @@ export default function TabsLayout() {
   if (authMode !== "authenticated" || !accessToken) {
     return <Redirect href="/login" />;
   }
-  if (role !== "admin" && !countryCode) {
-    return <Redirect href={postAuthLanguageUserId === userId ? "/country" : "/language"} />;
+  if (user.role !== "admin" && !user.countryCode) {
+    return <Redirect href={postAuthLanguageUserId === user.id ? "/country" : "/language"} />;
   }
 
   return (
-    <Tabs tabBar={tabBar} screenLayout={screenLayout} screenOptions={screenOptions}>
+    <Tabs
+      tabBar={(props) => <LogicTabBar {...props} />}
+      screenOptions={{
+        headerShown: false,
+        freezeOnBlur: Platform.OS !== "web",
+        animation: Platform.OS === "android" ? "none" : Platform.OS === "web" ? "fade" : "shift",
+        tabBarHideOnKeyboard: true,
+        sceneStyle: { backgroundColor: "transparent" },
+      }}
+    >
       <Tabs.Screen name="index" />
       <Tabs.Screen name="games" />
       <Tabs.Screen name="challenges" />
@@ -562,18 +475,6 @@ export default function TabsLayout() {
       <Tabs.Screen name="bonuses" options={{ href: null }} />
     </Tabs>
   );
-}
-
-function TabScrollContext({ foldedTabs, routeKey, children }: PropsWithChildren<{
-  foldedTabs: FoldedTabs | null;
-  routeKey: string;
-}>) {
-  const onScroll = useCallback((offset: number) => {
-    if (!foldedTabs) return;
-    const folded = offset > 12;
-    foldedTabs.setState(values => Boolean(values[routeKey]) === folded ? values : { ...values, [routeKey]: folded }, true);
-  }, [foldedTabs, routeKey]);
-  return <NavigationBarScrollContext.Provider value={foldedTabs ? onScroll : null}>{children}</NavigationBarScrollContext.Provider>;
 }
 
 const styles = StyleSheet.create({
@@ -594,11 +495,11 @@ const styles = StyleSheet.create({
   tabBar: {
     width: "100%",
     maxWidth: 520,
-    minHeight: 74,
+    minHeight: 58,
     borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: "transparent",
-    padding: 6,
+    paddingHorizontal: 6, paddingVertical: 4,
     flexDirection: "row",
     alignItems: "center",
     shadowOpacity: 0.16,
@@ -613,14 +514,15 @@ const styles = StyleSheet.create({
     maxWidth: 110,
     minHeight: 0,
     borderRadius: 38,
-    padding: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
     flexDirection: "column",
     gap: 6,
   },
   liquidLens: {
     position: "absolute",
     left: 6,
-    top: 6,
+    top: 4,
     zIndex: 0,
     borderRadius: radii.pill,
     shadowOpacity: 0.14,
@@ -638,8 +540,8 @@ const styles = StyleSheet.create({
   },
   tab: {
     flex: 1,
-    height: 60,
-    minHeight: 60,
+    height: 48,
+    minHeight: 48,
     borderRadius: radii.pill,
     alignItems: "center",
     justifyContent: "center",
@@ -665,11 +567,6 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   tabContentActive: { transform: [{ scale: 1.04 }] },
-  tabLabel: { fontSize: 11, lineHeight: 15, fontWeight: "600" },
-  activeLabel: {
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 5,
-  },
   tabWrapDesktop: {
     left: 18,
     width: 110,
@@ -677,30 +574,6 @@ const styles = StyleSheet.create({
     bottom: 20,
     justifyContent: "center",
     paddingHorizontal: 0,
-  },
-  playStoreLink: {
-    position: "absolute",
-    left: -6,
-    bottom: 0,
-    width: 122,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 14,
-    ...(Platform.OS === "web"
-      ? ({
-          outlineStyle: "none",
-          transition: "transform 160ms ease, opacity 160ms ease",
-        } as unknown as ViewStyle)
-      : null),
-  },
-  playStoreLinkPressed: {
-    opacity: 0.82,
-    transform: [{ scale: 0.97 }],
-  },
-  playStoreBadge: {
-    width: 118,
-    height: 46,
   },
   adOfferBackdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "rgba(16,37,27,0.52)" },
   adOfferCard: { width: "100%", maxWidth: 360, alignItems: "center", borderRadius: 32, padding: 24, overflow: "hidden" },

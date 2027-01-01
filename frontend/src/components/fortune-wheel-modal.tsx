@@ -44,7 +44,7 @@ export function FortuneWheelModal({ visible, selected, spinning, busy, notice, o
   useEffect(() => {
     if (!spinning) return;
     rotation.setValue(0);
-    const animation = Animated.timing(rotation, { toValue: 1, duration: 1500, useNativeDriver: true });
+    const animation = Animated.timing(rotation, { toValue: 1, duration: 1500, useNativeDriver: Platform.OS !== "web" });
     animation.start(({ finished }) => { if (finished) onEnd.current(); });
     return () => animation.stop();
   }, [rotation, spinning]);

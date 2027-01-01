@@ -1,3 +1,4 @@
+import { dailyChallengeGameCount } from "@/lib/date";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Pressable, TextInput, View } from "react-native";
@@ -26,7 +27,7 @@ export function OwnerRatingReport({ token, day }: { token: string; day: string }
     {board.error ? <AppText color={String(theme.danger)}>Не удалось загрузить рейтинг.</AppText> : null}
     <GlassSurface style={{ padding: 16, borderRadius: 20, gap: 10 }}>
       <AppText muted>{board.data?.settled ? "Итоговый рейтинг" : "Предварительный рейтинг"}</AppText>
-      {board.data?.items.map(row => <Pressable key={row.userId} accessibilityRole="button" disabled={!row.profile} onPress={() => setSelected(row)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: theme.border }}><AppText>#{row.rank} · {row.profile?.name ?? "Удалённый игрок"}{row.profile?.username ? ` @${row.profile.username}` : ""}</AppText><AppText muted>{row.totalCoins.toLocaleString()} coin · {row.completedGamesCount}/6 игр</AppText></Pressable>)}
+      {board.data?.items.map(row => <Pressable key={row.userId} accessibilityRole="button" disabled={!row.profile} onPress={() => setSelected(row)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: theme.border }}><AppText>#{row.rank} · {row.profile?.name ?? "Удалённый игрок"}{row.profile?.username ? ` @${row.profile.username}` : ""}</AppText><AppText muted>{row.totalCoins.toLocaleString()} coin · {row.completedGamesCount}/{dailyChallengeGameCount(day)} игр</AppText></Pressable>)}
       {board.data && !board.data.items.length ? <AppText muted>Нет записей за выбранную дату.</AppText> : null}
       <View style={{ flexDirection: "row", gap: 20 }}><Pressable accessibilityRole="button" disabled={!page} onPress={() => { setPage(page - 1); setSelected(null); }}><AppText color={String(theme.primary)}>← Назад</AppText></Pressable><AppText>{page + 1}</AppText><Pressable accessibilityRole="button" disabled={!board.data?.more} onPress={() => { setPage(page + 1); setSelected(null); }}><AppText color={String(theme.primary)}>Далее →</AppText></Pressable></View>
     </GlassSurface>

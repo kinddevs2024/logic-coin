@@ -1,5 +1,5 @@
-import { ProfileButton } from "@/components/account-controls";
 import { playerLevel } from "@/games/player-level";
+import { ProfileButton } from "@/components/account-controls";
 import { useUiCopy } from "@/components/localized-native";
 
 import { isGameVisible } from "@/constants/game-availability";
@@ -10,12 +10,10 @@ import { Fragment, memo, useCallback, useMemo, useState } from "react";
 import { FlatList, Image, Platform, Pressable, StyleSheet, View, type ListRenderItemInfo, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppFrame } from "@/components/app-frame";
-import { useNavigationBarScroll } from "@/components/navigation-blur-target";
 import { AppText } from "@/components/app-text";
 import { GameEconomyModal } from "@/components/game-economy";
 import { BottleThemes } from "@/games/bottle-flip/themes";
 import { GlassSurface } from "@/components/glass-surface";
-
 import { gameCoverFor } from "@/constants/game-covers";
 import { GAME_BY_KEY, GAME_CATALOG, localizeGame, type LocalizedGame } from "@/constants/games";
 import { EMPTY_GAME_PROGRESS, type GameId, useGameProgressStore } from "@/games/progress-store";
@@ -135,9 +133,9 @@ const GameCard = memo(function GameCard({ game, ready, wide, onOpenSkins }: {
           </View>
         </Pressable>
         <View style={styles.cardActions}>
-          {game.key !== "light-sequence" ? <Pressable accessibilityRole="button" accessibilityLabel={formatCopy("Скины: {0}", [game.title])} onPress={() => onOpenSkins(progressKey)} style={({ pressed }) => [styles.skinButton, { borderColor: `${accent}42`, backgroundColor: `${accent}13` }, pressed && styles.pressed]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={formatCopy("Скины: {0}", [game.title])} onPress={() => onOpenSkins(progressKey)} style={({ pressed }) => [styles.skinButton, { borderColor: `${accent}42`, backgroundColor: `${accent}13` }, pressed && styles.pressed]}>
             <Ionicons name="shirt-outline" color={accent} size={17} />
-          </Pressable> : null}
+          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={formatCopy("{0}: {1}", [c.play, game.title])} onPress={play} style={({ pressed }) => [styles.playButton, { backgroundColor: theme.primary }, pressed && styles.pressed]}>
             <Ionicons name="play" color={playForeground} size={15} />
             <AppText style={[styles.playText, { color: playForeground }]}>{copyContent(c.play)}</AppText>
@@ -161,7 +159,6 @@ const catalogRowKey = (row: GameCatalogItem[]) => row[0].key;
 
 export default function GamesScreen() {
   const { language } = useTranslation();
-  const reportNavigationScroll = useNavigationBarScroll();
   const { isTablet, isDesktop } = useResponsiveLayout();
   const accessToken = useAppStore((state) => state.accessToken);
   const authMode = useAppStore((state) => state.authMode);
@@ -202,8 +199,6 @@ export default function GamesScreen() {
     <>
       <FlatList
         role="main"
-        onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
-        scrollEventThrottle={reportNavigationScroll ? 48 : undefined}
         style={styles.list}
         contentContainerStyle={contentContainerStyle}
         data={rows}

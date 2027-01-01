@@ -96,7 +96,7 @@ export function FeedHeader({
         ),
       ),
   );
-  useDismissSearch(search, dismiss);
+  useDismissSearch(search, dismiss, "post-list-search");
   const small = width < 370;
   const hit = small ? 37 : 43;
   const w = width - 20;

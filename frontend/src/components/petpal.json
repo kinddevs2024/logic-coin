@@ -4,9 +4,11 @@
     "Привет, я Петпал! Видишь банку? Она показывает твои накопления. Цифра на банке — сколько у тебя сейчас.",
     "Это общий рейтинг. Сейчас видны результаты за вчера. Вверху можно выбрать сегодня или всё время и сравнить свои результаты с другими.",
     "Это игры на сегодня. Вместе они составляют один челлендж. Чтобы закрыть день, пройди каждую игру из списка.",
-    "Начнём с первой игры. Нажми «Далее» и сыграй один раунд. Как только закончишь, я покажу рейтинг челленджа.",
+    "Начнём с первой игры. Нажми «Начать» и сыграй один раунд. Как только закончишь, я покажу рейтинг челленджа.",
     "Это рейтинг сегодняшнего челленджа. Здесь складываются монеты из всех его игр. Чем больше монет ты соберёшь, тем выше твоё место.",
-    "Мы снова на главной. Здесь видно, сколько дней ты закрыл за неделю и за месяц. Пройди все игры дня, и после полуночи этот день появится в обоих счётчиках."
+    "Мы снова на главной. Здесь видно, сколько дней ты закрыл за неделю и за месяц. Пройди все игры дня, и после полуночи этот день появится в обоих счётчиках.",
+    "Твоё место в рейтинге зависит от количества монет, которые ты собрал в ежедневном челлендже. Рядом с каждым игроком ты можешь увидеть, сколько он заработал за вчерашний день. А если ты займёшь призовое место, деньги поступят на твой баланс!",
+    "Здесь открывается рейтинг. Коснись экрана, чтобы посмотреть."
   ],
   "uz": [
     "Keyingi",
@@ -15,15 +17,19 @@
     "Bular bugungi o‘yinlar. Ular birgalikda kunlik sinovni tashkil qiladi. Kun hisobga olinishi uchun ro‘yxatdagi barcha o‘yinlarni tugat.",
     "Birinchi o‘yindan boshlaymiz. «Boshlash» tugmasini bos va bir raund o‘yna. Tugatganingda sinov reytingini ko‘rsataman.",
     "Bu bugungi sinov reytingi. Sinovdagi barcha o‘yinlarda yig‘gan tangalaring qo‘shiladi. Tangalaring qancha ko‘p bo‘lsa, o‘rning shuncha yuqori bo‘ladi.",
-    "Yana bosh sahifadamiz. Bu yerda hafta va oy davomida necha kun sinovni to‘liq bajarganing ko‘rinadi. Bugungi barcha o‘yinlarni tugatsang, yarim tundan keyin ikkala hisoblagich ham yangilanadi."
+    "Yana bosh sahifadamiz. Bu yerda hafta va oy davomida necha kun sinovni to‘liq bajarganing ko‘rinadi. Bugungi barcha o‘yinlarni tugatsang, yarim tundan keyin ikkala hisoblagich ham yangilanadi.",
+    "Reytingdagi o‘rning kunlik sinovda yig‘gan tangalaring soniga bog‘liq. Har bir o‘yinchi yonida uning kecha qancha pul ishlaganini ko‘rishing mumkin. Agar sovrinli o‘rinni egallasang, pul balansingga tushadi!",
+    "Reyting shu yerdan ochiladi. Ko‘rish uchun ekranga teg."
   ],
   "en": [
     "Next",
     "Hi, I’m Petpal! See that jar? It holds your savings. The number on the jar shows how much you’ve saved so far.",
     "This is the overall leaderboard. You’re looking at yesterday’s results. Use the tabs at the top to compare scores for today or all time.",
     "These are today’s games. Together they make up one daily challenge. Finish every game on the list to complete the day.",
-    "Let’s start with the first game. Tap Next and play one round. When you finish, I’ll show you the challenge leaderboard.",
+    "Let’s start with the first game. Tap Start and play one round. When you finish, I’ll show you the challenge leaderboard.",
     "This leaderboard is for today’s challenge. It adds up the coins you collect across today’s games. More coins mean a higher rank.",
-    "We’re back home. These counters show how many days you’ve completed this week and this month. Finish all of today’s games and both counters will update after midnight."
+    "We’re back home. These counters show how many days you’ve completed this week and this month. Finish all of today’s games and both counters will update after midnight.",
+    "Your position on the leaderboard depends on how many coins you collect in the daily challenge. Next to each player, you can see how much they earned yesterday. If you earn a winning spot, the prize money will be added to your balance!",
+    "Open the leaderboard here. Tap anywhere to take a look."
   ]
 }

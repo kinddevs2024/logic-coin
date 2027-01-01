@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
 
 
+import { getDeviceId } from "@/lib/device-id";
+import { registrationReferralCode } from "@/lib/referral-attribution";
 import { AppText } from "@/components/app-text";
 import { GlassSurface } from "@/components/glass-surface";
 import { TelegramBrandIcon } from "@/components/telegram-brand-icon";
@@ -22,12 +24,14 @@ function ProviderButton({
   onPress,
   busy,
   disabled,
+  testID,
 }: {
   label: string;
   icon: ReactNode;
   onPress: () => void;
   busy?: boolean;
   disabled?: boolean;
+  testID?: string;
 }) {
   const { copyText, copyContent } = useUiCopy();
   const theme = useAppTheme();
@@ -35,6 +39,7 @@ function ProviderButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={copyText(label)}
+      testID={testID}
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
@@ -59,9 +64,13 @@ function ProviderButton({
 export function SocialButtons({
   onAuthenticated,
   autoPrompt = false,
+  onGoogleBusyChange,
+  telegramChoice,
 }: {
   onAuthenticated?: (result: SocialAuthResult) => void;
   autoPrompt?: boolean;
+  onGoogleBusyChange?: ((busy: boolean) => void) | undefined;
+  telegramChoice?: { label: string; onPress: () => void; busy: boolean; disabled: boolean } | undefined;
 }) {
   const showError = useAuthError();
   const { language } = useTranslation();
@@ -109,12 +118,14 @@ export function SocialButtons({
     if (googleInFlightRef.current) return;
     googleInFlightRef.current = true;
     setBusy("google");
+    onGoogleBusyChange?.(true);
     try {
       completeAuth(await authApi.google(credential));
     } catch (error) {
       showError(error, () => void google(credential));
     } finally {
       setBusy(null);
+      onGoogleBusyChange?.(false);
       googleInFlightRef.current = false;
     }
   };
@@ -134,18 +145,29 @@ export function SocialButtons({
 
   return (
     <View style={styles.list}>
+      {Platform.OS === 'web' && process.env.EXPO_PUBLIC_SITES_MODE === '1' && <ProviderButton label="Continue with ChatGPT" icon={<AppText>✺</AppText>} onPress={() => {void (async()=>{const form=document.createElement('form');form.method='POST';form.action='/__sites/start';form.target='_top';const field=document.createElement('input');field.type='hidden';field.name='context';field.value=JSON.stringify({deviceId:await getDeviceId(),language,referralCode:await registrationReferralCode()});form.append(field);document.body.append(form);form.submit();})();}} />}
+
+      {process.env.EXPO_PUBLIC_SITES_MODE !== "1" && <>
       <GoogleSignInButton
         autoPrompt={autoPrompt}
         onCredential={(credential: string) => void google(credential)}
-        disabled={busy !== null}
+        disabled={busy !== null || telegramChoice?.busy || telegramChoice?.disabled}
       />
-      <ProviderButton
+      {telegramChoice ? <ProviderButton
+        label={telegramChoice.label}
+        icon={<TelegramBrandIcon />}
+        onPress={telegramChoice.onPress}
+        busy={telegramChoice.busy}
+        disabled={busy !== null || telegramChoice.busy || telegramChoice.disabled}
+        testID="mini-app-current-telegram"
+      /> : <ProviderButton
         label={authEntryCopy[language].telegram}
         icon={<TelegramBrandIcon />}
         onPress={() => void telegram()}
         busy={busy === "telegram"}
         disabled={busy !== null && busy !== "telegram"}
-      />
+      />}
+      </>}
     </View>
   );
 }

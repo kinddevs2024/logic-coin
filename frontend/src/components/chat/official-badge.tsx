@@ -8,6 +8,7 @@ export function OfficialBadge() {
   return (
     <View
       accessible
+      testID="official-chat-badge"
       accessibilityLabel={
         language === "uz"
           ? "Rasmiy Logic Coin"
@@ -17,12 +18,16 @@ export function OfficialBadge() {
       }
       style={{
         backgroundColor: theme.primary,
-        borderRadius: 10,
-        padding: 3,
+        width: 16,
+        height: 16,
+        borderRadius: 8,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
         alignSelf: "center",
       }}
     >
-      <Ionicons name="star" size={11} color={String(theme.onPrimary)} />
+      <Ionicons name="checkmark" size={11} color={String(theme.onPrimary)} />
     </View>
   );
 }

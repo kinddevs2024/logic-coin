@@ -1,15 +1,16 @@
-import { createElement } from "react";
+import { createElement, lazy } from "react";
 
-import { BrainTrainingGame } from "./brain-training";
-import { ColorStroopGame } from "./color-stroop";
-import { FindLetterGame } from "./find-letter";
-import { FindNumberGame } from "./find-number";
-import { OneSecondGame } from "./one-second";
-import { StrikeGame } from "./strike";
 import type { ArcadeGameDefinition, ArcadeGameProps } from "./types";
-import { VoltMatchGame } from "./volt-match";
 
 export type { ArcadeGameAId, ArcadeGameDefinition, ArcadeGameProps, ArcadeGameResult, ArcadeGameSkin } from "./types";
+
+const BrainTrainingGame = lazy(() => import("./brain-training").then((module) => ({ default: module.BrainTrainingGame })));
+const ColorStroopGame = lazy(() => import("./color-stroop").then((module) => ({ default: module.ColorStroopGame })));
+const FindLetterGame = lazy(() => import("./find-letter").then((module) => ({ default: module.FindLetterGame })));
+const FindNumberGame = lazy(() => import("./find-number").then((module) => ({ default: module.FindNumberGame })));
+const OneSecondGame = lazy(() => import("./one-second").then((module) => ({ default: module.OneSecondGame })));
+const StrikeGame = lazy(() => import("./strike").then((module) => ({ default: module.StrikeGame })));
+const VoltMatchGame = lazy(() => import("./volt-match").then((module) => ({ default: module.VoltMatchGame })));
 
 function defineGame(definition: Omit<ArcadeGameDefinition, "render">): ArcadeGameDefinition {
   return { ...definition, render: (props: ArcadeGameProps = {}) => createElement(definition.component, props) };

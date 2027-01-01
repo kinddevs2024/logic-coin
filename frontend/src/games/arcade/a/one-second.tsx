@@ -70,7 +70,7 @@ export function OneSecondGame({ initialBestScore = 0, paused = false, skin, chal
   usePauseClock(paused, [pressStartedAt, gameStartedAt]);
   const scale = useSharedValue(1);
   const buttonStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-  const challengeAttempts = DEFAULT_CHALLENGE_ATTEMPTS;
+  const challengeAttempts = useGameSession()?.tutorial?1:DEFAULT_CHALLENGE_ATTEMPTS;
 
   const score = useMemo(() => attempts.reduce((sum, item) => sum + item.points, 0), [attempts]);
 

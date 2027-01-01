@@ -1,13 +1,14 @@
-import { createElement, type ReactElement } from "react";
+import { createElement, lazy, type ReactElement } from "react";
 
-import { GeographyQuizGame } from "./geography-quiz";
 import { GAME_B_ICONS } from "./icons";
-import { MathDuelGame } from "./math-duel";
-import { MathQuizGame } from "./math-quiz";
-import { PulseGame } from "./pulse";
-import { ShadowMatchGame } from "./shadow-match";
 import type { ArcadeGameDefinition, ArcadeGameProps, GameBId } from "./types";
-import { VoltNumbersGame } from "./volt-numbers";
+
+const GeographyQuizGame = lazy(() => import("./geography-quiz").then((module) => ({ default: module.GeographyQuizGame })));
+const MathDuelGame = lazy(() => import("./math-duel").then((module) => ({ default: module.MathDuelGame })));
+const MathQuizGame = lazy(() => import("./math-quiz").then((module) => ({ default: module.MathQuizGame })));
+const PulseGame = lazy(() => import("./pulse").then((module) => ({ default: module.PulseGame })));
+const ShadowMatchGame = lazy(() => import("./shadow-match").then((module) => ({ default: module.ShadowMatchGame })));
+const VoltNumbersGame = lazy(() => import("./volt-numbers").then((module) => ({ default: module.VoltNumbersGame })));
 
 function defineGame(definition: Omit<ArcadeGameDefinition, "render">): ArcadeGameDefinition {
   return {
@@ -33,10 +34,10 @@ export function renderGameB(gameId: GameBId, props: ArcadeGameProps): ReactEleme
   return gamesBById[gameId].render(props);
 }
 
-export { GeographyQuizGame } from "./geography-quiz";
-export { MathDuelGame } from "./math-duel";
-export { MathQuizGame } from "./math-quiz";
-export { PulseGame } from "./pulse";
-export { ShadowMatchGame } from "./shadow-match";
-export { VoltNumbersGame } from "./volt-numbers";
+export { GeographyQuizGame };
+export { MathDuelGame };
+export { MathQuizGame };
+export { PulseGame };
+export { ShadowMatchGame };
+export { VoltNumbersGame };
 export type { ArcadeGameDefinition, ArcadeGameProps, ArcadeGameResult, ArcadeGameSkin, GameBId } from "./types";

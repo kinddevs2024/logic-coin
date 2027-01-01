@@ -1,3 +1,4 @@
+import { AdminDisclosure } from "@/components/admin/admin-disclosure.web";
 import { AdminPressable as Pressable } from "@/components/admin/admin-primitives";
 import { useUiCopy } from "@/components/localized-native";
 
@@ -43,15 +44,20 @@ export default function BlockedDevicesScreen() {
       <View style={styles.list}>
         {devices.map((device) => (
           <GlassSurface key={device.id} intensity={66} variant="strong" style={styles.card}>
-            <View style={[styles.icon, { backgroundColor: `${String(theme.danger)}16` }]}>
-              <Ionicons name="phone-portrait-outline" size={22} color={String(theme.danger)} />
+            <View style={styles.deviceHeader}>
+              <View style={[styles.icon, { backgroundColor: `${String(theme.danger)}16` }]}>
+                <Ionicons name="phone-portrait-outline" size={20} color={String(theme.danger)} />
+              </View>
+              <View style={styles.body}>
+                <AppText variant="label" numberOfLines={1}>{copyContent(device.deviceId)}</AppText>
+                <AppText variant="caption" muted>{copyContent(device.registrationCount)} {copyText(" регистраций · ")}{copyContent(device.accountCount)} {copyText(" аккаунтов")}</AppText>
+                <AppText variant="caption" color={String(theme.danger)}>{copyContent(device.reason === "registration_limit" ? "Лимит регистраций" : "Блокировка администратора")}</AppText>
+              </View>
             </View>
-            <View style={styles.body}>
-              <AppText variant="label" numberOfLines={1}>{copyContent(device.deviceId)}</AppText>
-              <AppText variant="caption" muted>{copyContent(device.registrationCount)} {copyText(" регистраций · ")}{copyContent(device.accountCount)} {copyText(" аккаунтов")}</AppText>
-              <AppText variant="caption" muted>{copyContent(device.users.map((user) => user.email).join(", ") || "Аккаунты не найдены")}</AppText>
-              <AppText variant="caption" color={String(theme.danger)}>{copyContent(device.reason === "registration_limit" ? "Достигнут лимит — новые аккаунты запрещены" : "Заблокировано администратором")}</AppText>
-            </View>
+            <AdminDisclosure title={copyText("Аккаунты")}>
+              <AppText variant="caption" muted>{copyContent(device.users.map(user => user.email).join(", ") || "Аккаунты не найдены")}</AppText>
+            </AdminDisclosure>
+            <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={copyText("Разблокировать и разрешить ещё один аккаунт")}
@@ -69,6 +75,7 @@ export default function BlockedDevicesScreen() {
               <Ionicons name="trash-outline" size={17} color={String(theme.danger)} />
               <AppText variant="caption" color={String(theme.danger)}>{copyText("Удалить")}</AppText>
             </Pressable>
+            </View>
             {resetTarget === device.deviceId ? (
               <View style={styles.confirmation}>
                 <AppText variant="label">{copyText("Сбросить устройство?")}</AppText>
@@ -95,7 +102,8 @@ export default function BlockedDevicesScreen() {
 const styles = StyleSheet.create({
   page: { gap: 14 },
   list: { gap: 10 },
-  card: { borderRadius: 24, padding: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 },
+  card: { borderRadius: 12, padding: 14, gap: 10 },
+  deviceHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
   confirmation: { width: "100%", gap: 10, paddingTop: 12 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   icon: { width: 44, height: 44, borderRadius: 15, alignItems: "center", justifyContent: "center" },

@@ -6,7 +6,8 @@ import { useAppStore as localeStore , useAppStore } from "@/store/app-store";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { randomUUID } from "expo-crypto";
+import { useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Modal, TextInput, Pressable, StyleSheet, View } from "react-native";
 
 
@@ -21,13 +22,18 @@ import { ScreenHeader } from "@/components/screen-header";
 import { radii } from "@/constants/theme";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useTranslation } from "@/hooks/use-translation";
-import { withdrawalsApi } from "@/lib/api";
+import { ApiError, withdrawalsApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { detectCardBrand, digitsOnly, formatCardNumber, isValidCardNumber, isValidExpiration, payoutCardDetails } from "@/lib/payment-card";
 
 import type { Withdrawal } from "@/types";
 
 const MINIMUM = 500;
+const payoutCopy = {
+  ru: { sent: "Заявка отправлена на проверку.", networks: "Поддерживаемые системы: UZCARD, HUMO, Visa, Mastercard и UnionPay." },
+  uz: { sent: "Ariza tekshiruvga yuborildi.", networks: "Qo‘llab-quvvatlanadigan tizimlar: UZCARD, HUMO, Visa, Mastercard va UnionPay." },
+  en: { sent: "Your request was submitted for review.", networks: "Supported networks: UZCARD, HUMO, Visa, Mastercard and UnionPay." },
+};
 
 function statusLabel(status: string) {
   if (status === "pending_review" || status === "sandbox_pending") return "На проверке";
@@ -59,6 +65,7 @@ export default function WithdrawScreen() {
   const localBalance = useAppStore((state) => state.balanceUnits);
   const setBalance = useAppStore((state) => state.setBalance);
   const authMode = useAppStore((state) => state.authMode);
+  const accountId = useAppStore((state) => state.user.id);
   const accessToken = useAppStore((state) => state.accessToken);
   const rememberedCard = useAppStore((state) => state.rememberedWithdrawalCard);
   const setRememberedCard = useAppStore((state) => state.setRememberedWithdrawalCard);
@@ -69,7 +76,6 @@ export default function WithdrawScreen() {
   const minimum = authenticated ? (overview?.minimumCents ?? MINIMUM) : MINIMUM;
   const eligible = authenticated ? (overview?.eligible ?? balance >= minimum) : balance >= minimum;
   const missing = Math.max(0, minimum - balance);
-  const processingHours = overview?.processingTimeHours ?? 12;
   const [guestWithdrawals, setGuestWithdrawals] = useState<Withdrawal[]>([]);
   const [cardRequest,setCardRequest]=useState<Withdrawal|null>(null);
   const [payoutNumber,setPayoutNumber]=useState("");
@@ -84,39 +90,77 @@ export default function WithdrawScreen() {
   const [rememberCardChoice, setRememberCard] = useState<boolean | null>(null);
   const rememberCard = rememberCardChoice ?? Boolean(rememberedCard);
   const [agreementAccepted, setAgreementAccepted] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const recoveryMessage = {
+    ru: "Номер сохранённой карты недоступен. Введите полный номер карты и отправьте заявку снова.",
+    uz: "Saqlangan karta raqami mavjud emas. Karta raqamini to‘liq kiriting va arizani qayta yuboring.",
+    en: "The saved card number is unavailable. Enter your full card number and submit again.",
+  }[language];
 
   const selectedCard = useMemo(() => {
     if (useSavedCard && rememberedCard?.withdrawalId) return {brand:rememberedCard.brand,last4:rememberedCard.last4,holderName:rememberedCard.holderName,expiration:rememberedCard.expiration,savedWithdrawalId:rememberedCard.withdrawalId};
     const digits = digitsOnly(cardNumber);
     return { number:digits,brand: detectCardBrand(digits), last4: digits.slice(-4), holderName: holderName.trim(), expiration };
   }, [cardNumber, expiration, holderName, rememberedCard, useSavedCard]);
-  const validCard = useSavedCard && rememberedCard?.withdrawalId ? true : isValidCardNumber(cardNumber) && (!expiration || isValidExpiration(expiration));
+  const validCard = useSavedCard && rememberedCard?.withdrawalId
+    ? true
+    : detectCardBrand(cardNumber) !== "other" && isValidCardNumber(cardNumber) && (!expiration || isValidExpiration(expiration));
 
+  // Keep an unconfirmed submission in memory. The PAN is never written to storage.
+  const pendingWithdrawal = useRef<{ accountId: typeof accountId; amountCents: number; cardIdentity: string; key: string } | null>(null);
   const createWithdrawal = useMutation({
-    mutationFn: (amountCents: number) => withdrawalsApi.create({ amountCents, card: payoutCardDetails(selectedCard), agreementAccepted: true }, accessToken!),
-    onSuccess: (result) => {
-      setRememberedCard(rememberCard ? {brand:selectedCard.brand,last4:selectedCard.last4,holderName:selectedCard.holderName,expiration:selectedCard.expiration,withdrawalId:result.withdrawal.id} : null);
-      setUseSavedCard(rememberCard);
+    mutationFn: (input: { amountCents: number; key: string; card: typeof selectedCard; remember: boolean; token: string }) =>
+      withdrawalsApi.create({ amountCents: input.amountCents, card: payoutCardDetails(input.card), agreementAccepted: true }, input.token, input.key),
+    onSuccess: (result, input) => {
+      if (pendingWithdrawal.current?.key === input.key) pendingWithdrawal.current = null;
+      setSubmitError("");
+      const { card, remember } = input;
+      setRememberedCard(remember ? {brand:card.brand,last4:card.last4,holderName:card.holderName,expiration:card.expiration,withdrawalId:result.withdrawal.id} : null);
+      setUseSavedCard(remember);
       setCardNumber("");
       setBalance(result.wallet.availableUnits);
       void queryClient.invalidateQueries({ queryKey: ["withdrawals"] });
       void queryClient.invalidateQueries({ queryKey: ["bootstrap"] });
-      Alert.alert(t("withdraw.title"), `Заявка отправлена. После проверки перевод поступит в течение ${processingHours} часов.`);
+      Alert.alert(t("withdraw.title"), payoutCopy[language].sent);
     },
-    onError: (error) => Alert.alert(t("withdraw.title"), error instanceof Error ? error.message : "Не удалось отправить заявку"),
+    onError: (error, input) => {
+      if (error instanceof ApiError && error.code === "card_number_required" && input.card.savedWithdrawalId) {
+        setUseSavedCard(false);
+        setCardNumber("");
+        setExpiration("");
+        setRememberedCard(null);
+        setSubmitError(recoveryMessage);
+        return;
+      }
+      setSubmitError(error instanceof Error ? error.message : "Не удалось отправить заявку");
+    },
   });
 
   const submit = () => {
-    const cents = Math.round(Number(amount) * 100);
-    if (!Number.isFinite(cents) || cents < minimum || cents > balance) { Alert.alert(t("withdraw.title"), t("withdraw.minimum")); return; }
+    if (createWithdrawal.isPending) return;
+    setSubmitError("");
+    const cents = Math.round(Number(amount.trim().replace(",", ".")) * 100);
+    const cardIdentity = selectedCard.savedWithdrawalId ?? selectedCard.number ?? "";
+    const pending = pendingWithdrawal.current;
+    const retryKey = authenticated && pending?.accountId === accountId &&
+      pending?.amountCents === cents && pending.cardIdentity === cardIdentity ? pending.key : undefined;
+    if (!Number.isSafeInteger(cents) || (!retryKey && (cents < minimum || cents > balance))) {
+      Alert.alert(t("withdraw.title"), t("withdraw.minimum"));
+      return;
+    }
     if (!validCard) { Alert.alert(t("withdraw.title"), "Проверьте номер карты. Срок действия можно не заполнять."); return; }
     if (!agreementAccepted) { Alert.alert(t("withdraw.title"), "Подтвердите согласие с условиями выплаты."); return; }
-    if (authenticated) { createWithdrawal.mutate(cents); return; }
+    if (authenticated && accessToken) {
+      const key = retryKey ?? randomUUID();
+      pendingWithdrawal.current = { accountId, amountCents: cents, cardIdentity, key };
+      createWithdrawal.mutate({ amountCents: cents, key, card: selectedCard, remember: rememberCard, token: accessToken });
+      return;
+    }
     setRememberedCard(rememberCard ? {brand:selectedCard.brand,last4:selectedCard.last4,holderName:selectedCard.holderName,expiration:selectedCard.expiration} : null);
       setCardNumber("");
-    setGuestWithdrawals((items) => [{ id: `guest-${Date.now()}`, amountCents: cents, amountUnits: cents, method: "bank_card", accountLabel: `${selectedCard.brand.toUpperCase()} •••• ${selectedCard.last4}`, cardBrand: selectedCard.brand, cardLast4: selectedCard.last4, status: "pending_review", requestedAt: new Date().toISOString() }, ...items]);
+    setGuestWithdrawals((items) => [{ id: `guest-${Date.now()}`, amountCents: cents, amountUnits: cents, method: "bank_card", accountLabel: `${selectedCard.brand.toUpperCase()} •••• ${selectedCard.last4}`, cardBrand: payoutCardDetails(selectedCard).brand, cardLast4: selectedCard.last4, status: "pending_review", requestedAt: new Date().toISOString() }, ...items]);
     setBalance(Math.max(0, localBalance - cents));
-    Alert.alert(t("withdraw.title"), `Заявка отправлена на проверку. Срок обработки — до ${processingHours} часов.`);
+    Alert.alert(t("withdraw.title"), payoutCopy[language].sent);
   };
   const savePayoutNumber=async()=>{
     if(!cardRequest||!accessToken)return;setCardBusy(true);
@@ -161,9 +205,8 @@ export default function WithdrawScreen() {
             <View style={[styles.introCopy, { flexDirection: "row", alignItems: "center", gap: 4 }]}><AppText variant="heading" style={{ flexShrink: 1 }}>{copyText("Карта для выплаты")}</AppText>
               <Pressable accessibilityRole="button" accessibilityLabel={copyText("Какие данные нужны для выплаты")} accessibilityState={{ expanded: cardInfoOpen }} onPress={() => setCardInfoOpen(value => !value)} style={styles.scanButton}><Ionicons name="information-circle-outline" size={22} color={String(theme.primary)} /></Pressable>
             </View>
-            <View style={[styles.timePill, { backgroundColor: theme.primarySoft }]}><Ionicons name="time-outline" size={16} color={String(theme.primary)} /><AppText variant="caption" color={String(theme.primary)}>{copyText("до ")}{copyContent(processingHours)} {copyText(" ч")}</AppText></View>
           </View>
-          {cardInfoOpen ? <View style={{ padding: 14, borderRadius: 14, backgroundColor: theme.primarySoft }}><AppText variant="caption">{copyText("Для перевода нужен только номер карты из 16 цифр. Он передаётся администрации для выплаты и хранится на сервере в зашифрованном виде. Название и срок действия необязательны: они сохраняются только на этом устройстве, если вы выберете «Запомнить мою карту», и не передаются с заявкой. CVV и PIN не нужны.")}</AppText></View> : null}
+          {cardInfoOpen ? <View style={{ padding: 14, borderRadius: 14, backgroundColor: theme.primarySoft, gap: 8 }}><AppText variant="caption">{payoutCopy[language].networks}</AppText><AppText variant="caption">{copyText("Для перевода нужен только номер карты из 16 цифр. Он передаётся администрации для выплаты и хранится на сервере в зашифрованном виде. Название и срок действия необязательны: они сохраняются только на этом устройстве, если вы выберете «Запомнить мою карту», и не передаются с заявкой. CVV и PIN не нужны.")}</AppText></View> : null}
           <View style={[styles.savedRow, { borderColor: theme.border }]}>
             {rememberedCard ? <Pressable accessibilityRole="button" onPress={() => {setUseSavedCard(Boolean(rememberedCard.withdrawalId));if(!rememberedCard.withdrawalId)Alert.alert(t("withdraw.title"),"Введите полный номер сохранённой карты заново для ручной выплаты.");}} style={[styles.savedChoice, useSavedCard && { backgroundColor: theme.primarySoft }]}><AppText variant="caption" numberOfLines={1} style={styles.savedLabel}>•••• {rememberedCard.last4}</AppText></Pressable> : null}
             <Pressable accessibilityRole="button" onPress={() => { setUseSavedCard(false); setCardNumber(""); setHolderName(""); setExpiration(""); }} style={[styles.savedChoice, !useSavedCard && { backgroundColor: theme.primarySoft }]}>{!rememberedCard ? <Ionicons name="add-outline" size={18} color={String(theme.primary)} /> : null}<AppText variant="caption" numberOfLines={1} style={styles.savedLabel}>{rememberedCard ? (language === "uz" ? "Boshqa" : language === "en" ? "Other" : "Другая") : copyText("Добавить карту")}</AppText></Pressable>
@@ -179,6 +222,7 @@ export default function WithdrawScreen() {
               <View style={styles.agreementText}><AppText variant="caption" style={styles.agreementCopy}>{copyText("Я подтверждаю, что карта принадлежит мне, и принимаю ")}</AppText><Pressable accessibilityRole="link" onPress={() => router.push("/withdrawal-agreement" as never)}><AppText variant="caption" color={String(theme.primary)} style={styles.agreementLink}>{copyText("условия выплаты")}</AppText></Pressable></View>
             </View>
           </View>
+          {submitError ? <AppText accessibilityRole="alert" color={String(theme.danger)}>{submitError}</AppText> : null}
           <AppButton icon="send-outline" glow onPress={submit} loading={createWithdrawal.isPending} disabled={!eligible || !validCard || !agreementAccepted}>{copyContent(t("withdraw.submit"))}</AppButton>
 
         </GlassSurface>
@@ -204,7 +248,6 @@ const styles = StyleSheet.create({
   formIntro: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   introCopy: { flex: 1, minWidth: 0 },
   savedLabel: { flexShrink: 1 },
-  timePill: { flexShrink: 0, minHeight: 34, borderRadius: 17, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 5 },
   savedRow: { minHeight: 46, borderRadius: 17, borderWidth: 1, padding: 3, flexDirection: "row", alignItems: "center", gap: 3 },
   savedChoice: { flex: 1, minWidth: 0, minHeight: 44, borderRadius: 14, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 },
   scanButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center", flexShrink: 0 },

@@ -18,9 +18,9 @@ import { useAppStore } from "@/store/app-store";
 const INTERVAL_MS = 120_000;
 const OPEN_GIFT_LABEL = { ru: "Открыть", en: "Open", uz: "Ochish" };
 const copy = {
-  ru: { gift: "Подарок", close: "Закрыть", telegram: "Подпишись на Telegram · +50", ads: "Одна реклама · +75", link: "Привязать Telegram", channel: "Открыть канал", check: "Проверить", watch: "Смотреть", wait: "Подождите…", pending: "Подтверди Telegram в боте и вернись сюда.", unavailable: "Реклама не завершена или недоступна. Награда не начислена. В Expo Go реклама не работает.", inactive: "Нужен активный челлендж", failed: "Не удалось выполнить задание. Попробуй ещё раз.", login: "Войди, чтобы получить подарок" },
-  en: { gift: "Gift", close: "Close", telegram: "Subscribe on Telegram · +50", ads: "One ad · +75", link: "Link Telegram", channel: "Open channel", check: "Check", watch: "Watch", wait: "Please wait…", pending: "Confirm Telegram in the bot, then return here.", unavailable: "Ad unfinished or unavailable. No reward credited. Ads do not work in Expo Go.", inactive: "An active challenge is required", failed: "Could not complete the task. Try again.", login: "Sign in to claim gifts" },
-  uz: { gift: "Sovg‘a", close: "Yopish", telegram: "Telegramga obuna · +50", ads: "Bitta reklama · +75", link: "Telegramni bog‘lash", channel: "Kanalni ochish", check: "Tekshirish", watch: "Ko‘rish", wait: "Kutib turing…", pending: "Botda Telegramni tasdiqlang va qayting.", unavailable: "Reklama tugamadi yoki mavjud emas. Mukofot berilmadi. Expo Go’da reklama ishlamaydi.", inactive: "Faol sinov kerak", failed: "Topshiriq bajarilmadi. Qayta urinib ko‘ring.", login: "Sovg‘a uchun hisobga kiring" },
+  ru: { gift: "Подарок", close: "Закрыть", telegram: "Подпишись на Telegram · +50", ads: "Реклама · +75", link: "Привязать Telegram", channel: "Открыть канал", check: "Проверить", watch: "Смотреть рекламу", wait: "Подождите…", pending: "Подтверди Telegram в боте и вернись сюда.", unavailable: "Реклама не завершена или недоступна. Награда не начислена. В Expo Go реклама не работает.", inactive: "Нужен активный челлендж", failed: "Не удалось выполнить задание. Попробуй ещё раз.", login: "Войди, чтобы получить подарок" },
+  en: { gift: "Gift", close: "Close", telegram: "Subscribe on Telegram · +50", ads: "Ad · +75", link: "Link Telegram", channel: "Open channel", check: "Check", watch: "Watch ad", wait: "Please wait…", pending: "Confirm Telegram in the bot, then return here.", unavailable: "Ad unfinished or unavailable. No reward credited. Ads do not work in Expo Go.", inactive: "An active challenge is required", failed: "Could not complete the task. Try again.", login: "Sign in to claim gifts" },
+  uz: { gift: "Sovg‘a", close: "Yopish", telegram: "Telegramga obuna · +50", ads: "Reklama · +75", link: "Telegramni bog‘lash", channel: "Kanalni ochish", check: "Tekshirish", watch: "Reklama ko‘rish", wait: "Kutib turing…", pending: "Botda Telegramni tasdiqlang va qayting.", unavailable: "Reklama tugamadi yoki mavjud emas. Mukofot berilmadi. Expo Go’da reklama ishlamaydi.", inactive: "Faol sinov kerak", failed: "Topshiriq bajarilmadi. Qayta urinib ko‘ring.", login: "Sovg‘a uchun hisobga kiring" },
 };
 
 export function FloatingHomeGift({ active = true, bounds }: { active?: boolean; bounds?: { top: number; bottom: number; width?: number }; blurTarget?: RefObject<View | null> }) {
@@ -138,7 +138,7 @@ export function FloatingHomeGift({ active = true, bounds }: { active?: boolean; 
   useEffect(() => {
     if (!running || open || holdingGift || reduced || offer.data?.exhausted) return;
     let cancelled = false;
-    const motion = Animated.timing(flight, { toValue: 1, duration: Math.max(1, 30000 * (1 - flightProgress.current)), easing: Easing.linear, useNativeDriver: true });
+    const motion = Animated.timing(flight, { toValue: 1, duration: Math.max(1, 30000 * (1 - flightProgress.current)), easing: Easing.linear, useNativeDriver: Platform.OS !== "web" });
     motion.start(({ finished }) => {
       if (!finished || cancelled) return;
       flightProgress.current = 0;
@@ -180,16 +180,16 @@ export function FloatingHomeGift({ active = true, bounds }: { active?: boolean; 
             : offer.data.kind === "instagram" ? language === "ru" ? "Открой наш Instagram и вернись за 75 coin. Подписка добровольная и не проверяется. Награда за переход выдаётся один раз."
               : language === "uz" ? "Instagram sahifamizni oching va 75 coin uchun qayting. Obuna ixtiyoriy va tekshirilmaydi. O‘tish mukofoti bir marta beriladi."
               : "Open our Instagram and return for 75 coin. Following is optional and not verified. The visit reward is available once."
-            : language === "ru" ? "Досмотри рекламу: после подтверждения 75 coin добавятся в челлендж."
-              : language === "uz" ? "Reklamani oxirigacha ko‘ring: tasdiqlangach, sinovga 75 coin qo‘shiladi."
-              : "Finish the ad: once verified, 75 coin are added to the challenge.")}</AppText> : null}
+            : language === "ru" ? "Досмотри, чтобы получить награду."
+              : language === "uz" ? "Mukofot uchun oxirigacha ko‘ring."
+              : "Watch to the end to earn the reward.")}</AppText> : null}
           {token && offer.data?.eligible ? <>
             {offer.data.kind === "telegram" ? <>
               {!telegramOpened ? <Pressable disabled={busy} accessibilityRole="button" onPress={() => void perform(async () => { await Linking.openURL(offer.data!.channelUrl); setTelegramOpened(true); })} style={styles.close}><AppText color={String(theme.primary)}>{copyContent(language === "ru" ? "Открыть Telegram" : language === "uz" ? "Telegramni ochish" : "Open Telegram")}</AppText></Pressable>
               : <Pressable disabled={busy || remaining > 0} accessibilityRole="button" onPress={checkTelegram} style={styles.close}><AppText color={String(theme.primary)}>{copyContent(busy ? c.wait : language === "ru" ? "Подтвердить" : language === "uz" ? "Tasdiqlash" : "Confirm")}</AppText></Pressable>}
               {telegramOpened ? <Pressable disabled={busy || remaining > 0} accessibilityRole="button" onPress={() => void perform(async () => { await homeGiftApi.skipTelegram(token!); setLinkFlow(null); setTelegramOpened(false); await refreshRewards(); setOpen(false); })} style={styles.close}><AppText color={String(theme.textMuted)}>{copyContent(language === "ru" ? "Пропустить без награды" : language === "uz" ? "Mukofotsiz o‘tkazish" : "Skip without reward")}</AppText></Pressable> : null}
             </> : offer.data.kind === "instagram" ? <Pressable disabled={busy || remaining > 0} accessibilityRole="button" onPress={instagramTask} style={styles.close}><AppText color={String(theme.primary)}>{copyContent(busy ? c.wait : !instagramVisit ? language === "ru" ? "Открыть Instagram" : language === "uz" ? "Instagramni ochish" : "Open Instagram" : language === "ru" ? "Я подписался · получить 100" : language === "uz" ? "100 coin olish" : "I followed · claim 100 coin")}</AppText></Pressable>
-            : <Pressable disabled={busy || remaining > 0} accessibilityRole="button" onPress={watchAds} style={styles.close}><AppText color={String(theme.primary)}>{copyContent(busy ? c.wait : offer.data.completedAds >= 1 ? language === "uz" ? "75 coin olish" : language === "en" ? "Claim 75 coin" : "Получить 75 coin" : `${c.watch} · 0/1`)}</AppText></Pressable>}
+            : <Pressable disabled={busy || remaining > 0} accessibilityRole="button" onPress={watchAds} style={styles.close}><AppText color={String(theme.primary)}>{copyContent(busy ? c.wait : offer.data.completedAds >= 1 ? language === "uz" ? "75 coin olish" : language === "en" ? "Claim 75 coin" : "Получить 75 coin" : c.watch)}</AppText></Pressable>}
           </> : null}
           {message ? <AppText style={styles.pending}>{copyContent(message)}</AppText> : null}
           <Pressable accessibilityLabel={copyText(c.close)} accessibilityRole="button" disabled={busy} onPress={() => setOpen(false)} hitSlop={8} style={{ position: "absolute", top: 12, right: 12, padding: 8 }}><Ionicons name="close" size={22} color={theme.text} /></Pressable>

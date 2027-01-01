@@ -14,6 +14,7 @@ import { GlassSurface } from "@/components/glass-surface";
 import { useAdminSession } from "@/components/admin/admin-session";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
+import { useAppStore } from "@/store/app-store";
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
@@ -39,6 +40,7 @@ function NativeAdminShell({ children }: PropsWithChildren) {
   const pathname = usePathname();
   const { isDesktop } = useResponsiveLayout();
   const { lock } = useAdminSession();
+  const isOwner = useAppStore(state => state.user.role === "owner");
 
   const navigation = NAV_ITEMS.map((item) => {
     const active = item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
@@ -59,6 +61,7 @@ function NativeAdminShell({ children }: PropsWithChildren) {
       </Pressable>
     );
   });
+  if (isOwner) navigation.push(<Pressable key="owner-reports" accessibilityRole="link" onPress={() => router.push("/owner" as never)} style={styles.navItem}><Ionicons name="bar-chart-outline" size={20} color={String(theme.textMuted)} /><AppText variant="label">Отчёты owner</AppText></Pressable>);
 
   return (
     <AppFrame wide contentStyle={styles.frame}>

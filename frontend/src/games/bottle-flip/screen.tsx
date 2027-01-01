@@ -2,7 +2,7 @@ import { useUiCopy } from "@/components/localized-native";
 
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, AppState, Easing, Image, PanResponder, Pressable, StyleSheet, View } from "react-native";
+import { Animated, AppState, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppText } from "@/components/app-text";
@@ -58,9 +58,9 @@ export default function BottleFlipScreen({ challengeMode = false, onChallengeCom
     drag.setValue(0); if (!next) { change("ready"); return; }
     if (challengeMode && challengeRound.current.throws === 0) markGameStarted?.();
     setResult(next); change("flying");
-    Animated.timing(flight, { toValue: 1, duration: next.durationMs, easing: Easing.linear, useNativeDriver: true }).start(({ finished }) => {
+    Animated.timing(flight, { toValue: 1, duration: next.durationMs, easing: Easing.linear, useNativeDriver: Platform.OS !== "web" }).start(({ finished }) => {
       if (!finished || mode.current !== "flying") return;
-      Animated.timing(settle, { toValue: 1, duration: 220, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(({ finished: done }) => {
+      Animated.timing(settle, { toValue: 1, duration: 220, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== "web" }).start(({ finished: done }) => {
         if (!done || mode.current !== "flying") return;
         if (challengeMode) {
           const current = challengeRound.current;

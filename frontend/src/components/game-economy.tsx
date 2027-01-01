@@ -3,7 +3,7 @@ import { useUiCopy } from "@/components/localized-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -12,7 +12,10 @@ import { cosmeticFor, cosmeticsFor } from "@/games/cosmetics";
 import { gameProgressFor, type GameId, useGameProgressStore } from "@/games/progress-store";
 import { useClientReady } from "@/hooks/use-client-ready";
 import { useAppTheme } from "@/hooks/use-app-theme";
+import { useTranslation } from "@/hooks/use-translation";
 import { accentForeground, readableAccent } from "@/lib/theme-colors";
+
+const freeSkinLabel = { ru: "Бесплатно", en: "Free", uz: "Bepul" };
 
 export function GameEconomyHud({
   gameId,
@@ -54,6 +57,7 @@ export function GameEconomyModal({
   onClose: () => void;
 }) {
   const { copyText, copyContent, formatCopy } = useUiCopy();
+  const { language } = useTranslation();
   const theme = useAppTheme();
   const dark = theme.mode === "dark";
   const textStyle = dark ? { color: theme.text } : undefined;
@@ -78,8 +82,10 @@ export function GameEconomyModal({
   };
 
   const chooseSkin = (id: string, price: number) => {
-    if (progress.unlockedCosmetics.includes(id)) {
-      selectCosmetic(gameId, id);
+    const unlocked = progress.unlockedCosmetics.includes(id);
+    if (unlocked || price === 0) {
+      if (unlocked) selectCosmetic(gameId, id);
+      else purchaseCosmetic(gameId, id, 0);
       setNotice("Выбрано");
       setPendingSkinId(null);
       return;
@@ -99,7 +105,7 @@ export function GameEconomyModal({
     <Modal transparent visible={visible} animationType="none" onRequestClose={close}>
       <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={styles.backdrop}>
         <Pressable accessibilityRole="button" accessibilityLabel={copyText("Закрыть")} onPress={close} style={StyleSheet.absoluteFill} />
-        <View style={[styles.sheet, dark && { backgroundColor: theme.surface, borderColor: theme.glassBorder, borderWidth: 1 }, { paddingBottom: Math.max(18, insets.bottom + 10) }]}>
+        <View testID="game-skins-sheet" style={[styles.sheet, dark && { backgroundColor: theme.surface, borderColor: theme.glassBorder, borderWidth: 1 }, { paddingBottom: Math.max(18, insets.bottom + 10) }]}>
           <View style={styles.sheetTop}>
             <View style={styles.walletTitle}>
               <MaterialCommunityIcons name="hexagon-multiple" size={23} color="#F5B800" />
@@ -115,15 +121,17 @@ export function GameEconomyModal({
               const unlocked = progress.unlockedCosmetics.includes(skin.id);
               const selected = progress.selectedCosmetic === skin.id;
               const accent = readableAccent(skin.primary, theme.mode);
+              const name = skin.names?.[language] ?? copyText(skin.name);
+              const availability = unlocked ? "" : skin.price === 0 ? `, ${freeSkinLabel[language]}` : `, ${skin.price} coin`;
               return (
-                <Pressable key={skin.id} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={formatCopy("{0}{1}", [copyText(skin.name), unlocked ? "" : `, ${skin.price} coin`])} onPress={() => chooseSkin(skin.id, skin.price)} style={({ pressed }) => [styles.skinCard, panelStyle, selected && { borderColor: accent, borderWidth: 3 }, pressed && styles.pressed]}>
+                <Pressable key={skin.id} accessibilityRole="button" aria-pressed={selected} accessibilityLabel={formatCopy("{0}{1}", [name, availability])} onPress={() => chooseSkin(skin.id, skin.price)} style={({ pressed }) => [styles.skinCard, panelStyle, selected && { borderColor: accent, borderWidth: 3 }, pressed && styles.pressed]}>
                   <View style={[styles.skinPreview, { backgroundColor: dark ? `${accent}18` : skin.secondary }]}>
-                    <MaterialCommunityIcons name={skin.icon} size={34} color={accent} />
+                    {skin.preview ? <Image source={skin.preview} resizeMode="contain" style={styles.skinImage} /> : <MaterialCommunityIcons name={skin.icon} size={34} color={accent} />}
                   </View>
-                  <AppText numberOfLines={1} style={[styles.skinName, textStyle]}>{copyContent(skin.name)}</AppText>
+                  <AppText numberOfLines={1} style={[styles.skinName, textStyle]}>{name}</AppText>
                   <View style={[styles.skinPrice, insetStyle]}>
-                    {unlocked ? <Ionicons name={selected ? "checkmark-circle" : "checkmark"} size={14} color={dark ? String(theme.success) : "#16A34A"} /> : <MaterialCommunityIcons name="hexagon-multiple" size={13} color={dark ? String(theme.warning) : "#E5A900"} />}
-                    <AppText style={[styles.skinPriceText, mutedStyle]}>{copyContent(unlocked ? (selected ? "Выбран" : "Открыт") : skin.price)}</AppText>
+                    {unlocked || skin.price === 0 ? <Ionicons name={selected ? "checkmark-circle" : "checkmark"} size={14} color={dark ? String(theme.success) : "#16A34A"} /> : <MaterialCommunityIcons name="hexagon-multiple" size={13} color={dark ? String(theme.warning) : "#E5A900"} />}
+                    <AppText style={[styles.skinPriceText, mutedStyle]}>{unlocked ? copyContent(selected ? "Выбран" : "Открыт") : skin.price === 0 ? freeSkinLabel[language] : copyContent(skin.price)}</AppText>
                   </View>
                 </Pressable>
               );
@@ -179,6 +187,7 @@ const styles = StyleSheet.create({
   skinRow: { gap: 10, paddingBottom: 14 },
   skinCard: { width: 116, minHeight: 142, borderRadius: 21, borderWidth: 1, borderColor: "#E0E1E8", backgroundColor: "#FFFFFF", padding: 9, alignItems: "center", gap: 6 },
   skinPreview: { width: 74, height: 66, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  skinImage: { width: 66, height: 66, borderRadius: 12 },
   skinName: { color: "#262833", fontSize: 12, lineHeight: 15, fontWeight: "900", maxWidth: "100%" },
   skinPrice: { minHeight: 21, borderRadius: 999, paddingHorizontal: 8, backgroundColor: "#E1EFE3", flexDirection: "row", alignItems: "center", gap: 4 },
   skinPriceText: { color: "#555866", fontSize: 9, lineHeight: 12, fontWeight: "900" },

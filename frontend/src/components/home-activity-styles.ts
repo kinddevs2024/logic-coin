@@ -51,7 +51,40 @@ export const homeActivityCss = `.lc-home-activity h2 { font-size: 21px; letter-s
 .lc-home-activity .profile-water-base{position:absolute;inset:auto 0 0;height:30%;color:var(--water);background:linear-gradient(to bottom,transparent 6px,currentColor 6px);opacity:.16;pointer-events:none}.lc-home-activity .profile-water-base .water-wave{fill:var(--water)}
 .lc-home-activity .profile-water { position: absolute; bottom: 0; left: 0; width: 100%; height: var(--fill, 0%); color: var(--water); background: linear-gradient(to bottom, transparent 6px, currentColor 6px); pointer-events: none; transition: height .85s cubic-bezier(.22, 1, .36, 1), opacity .3s; }
 .lc-home-activity .self-profile[data-progress="0"] .profile-water { opacity: 0; }
-.lc-home-activity .self-profile[data-progress="100"] .profile-water { background: currentColor; }
+.lc-home-activity .profile-water-full {
+  position: absolute;
+  inset: 0;
+  background-color: color-mix(in srgb, var(--water) 16%, transparent);
+  background-image: linear-gradient(108deg, rgb(41 82 232 / .38), rgb(118 72 221 / .43) 55%, rgb(104 57 192 / .33));
+  pointer-events: none;
+  container-type: size;
+}
+.lc-home-activity .profile-water-bubble {
+  position: absolute;
+  left: var(--bubble-left);
+  bottom: calc(-1 * var(--bubble-size));
+  width: var(--bubble-size);
+  height: var(--bubble-size);
+  border-radius: 50%;
+  background: rgb(255 255 255 / .86);
+  box-shadow: 0 0 6px rgb(216 220 255 / .75);
+  opacity: 0;
+  animation: activity-bubble-rise var(--bubble-duration) linear var(--bubble-delay) infinite;
+}
+.lc-home-activity .profile-water-bubble:nth-child(3n) {
+  border: 1px solid rgb(255 255 255 / .85);
+  background: rgb(255 255 255 / .15);
+}
+.lc-home-activity .profile-water-bubble:nth-child(1) { --bubble-left: 8%; --bubble-size: 4px; --bubble-duration: 5.6s; --bubble-delay: -2.2s; }
+.lc-home-activity .profile-water-bubble:nth-child(2) { --bubble-left: 21%; --bubble-size: 5px; --bubble-duration: 6.7s; --bubble-delay: -4.6s; }
+.lc-home-activity .profile-water-bubble:nth-child(3) { --bubble-left: 29%; --bubble-size: 8px; --bubble-duration: 6.4s; --bubble-delay: -3.1s; }
+.lc-home-activity .profile-water-bubble:nth-child(4) { --bubble-left: 40%; --bubble-size: 3px; --bubble-duration: 5.9s; --bubble-delay: -1.1s; }
+.lc-home-activity .profile-water-bubble:nth-child(5) { --bubble-left: 48%; --bubble-size: 5px; --bubble-duration: 6.5s; --bubble-delay: -3.7s; }
+.lc-home-activity .profile-water-bubble:nth-child(6) { --bubble-left: 57%; --bubble-size: 9px; --bubble-duration: 7.1s; --bubble-delay: -4.3s; }
+.lc-home-activity .profile-water-bubble:nth-child(7) { --bubble-left: 66%; --bubble-size: 4px; --bubble-duration: 5.8s; --bubble-delay: -2.9s; }
+.lc-home-activity .profile-water-bubble:nth-child(8) { --bubble-left: 75%; --bubble-size: 6px; --bubble-duration: 6.3s; --bubble-delay: -5.1s; }
+.lc-home-activity .profile-water-bubble:nth-child(9) { --bubble-left: 85%; --bubble-size: 7px; --bubble-duration: 6.9s; --bubble-delay: -3.8s; }
+.lc-home-activity .profile-water-bubble:nth-child(10) { --bubble-left: 94%; --bubble-size: 3px; --bubble-duration: 5.5s; --bubble-delay: -2s; }
 .lc-home-activity .water-wave { position: absolute; top: -10px; left: 0; display: block; width: 200%; height: 24px; max-width: none; fill: currentColor; stroke: none; animation: water-drift 4.5s linear infinite; }
 .lc-home-activity .water-wave + .water-wave { top: -11px; height: 26px; opacity: .35; animation-duration: 6.5s; animation-direction: reverse; }
 .lc-home-activity .water-wave path { fill: currentColor; stroke: none; }
@@ -81,9 +114,15 @@ export const homeActivityCss = `.lc-home-activity h2 { font-size: 21px; letter-s
 .lc-home-activity .activity-dialog ul { margin:16px 0 22px; padding-left:20px; line-height:1.6; }
 .lc-home-activity .activity-dialog li + li { margin-top:10px; }
 .lc-home-activity .activity-dialog { max-height:calc(100dvh - 48px); overflow-y:auto; }
-.lc-home-activity.is-hidden .raffle-track,.lc-home-activity.is-hidden .water-wave { animation-play-state:paused; }
+.lc-home-activity.is-hidden .raffle-track,.lc-home-activity.is-hidden .water-wave,.lc-home-activity.is-hidden .profile-water-bubble { animation-play-state:paused; }
 @keyframes raffle-scroll { to { transform:translateY(-50%); } }
 @keyframes water-drift { to { transform:translateX(-50%); } }
+@keyframes activity-bubble-rise {
+  0% { transform: translate(0, 0); opacity: 0; }
+  20% { opacity: .8; }
+  68% { opacity: .64; }
+  100% { transform: translate(5px, calc(-100cqh - var(--bubble-size))); opacity: 0; }
+}
 @media(max-width:540px) { .lc-home-activity .card { padding:18px; border-radius:28px; } .lc-home-activity h2 { font-size:18px; } .lc-home-activity .heading-clock strong { font-size:11px; } }
 @media(max-width:370px) { .lc-home-activity .card { padding:14px; } .lc-home-activity h2 { font-size:15px; } .lc-home-activity .card-heading { gap:6px; } .lc-home-activity .heading-clock { gap:3px; } .lc-home-activity .heading-clock strong { font-size:10px; } .lc-home-activity .raffle-stage { height:204px; } .lc-home-activity .game-title { font-size:12px; } .lc-home-activity .game-row { gap:7px; } }
 @media(prefers-reduced-motion:reduce) { .lc-home-activity *, .lc-home-activity *::before { animation:none!important; transition:none!important; } }

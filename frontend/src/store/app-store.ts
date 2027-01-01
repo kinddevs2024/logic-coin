@@ -16,7 +16,7 @@ import type { ThemePreference } from "@/constants/theme";
 
 export type RememberedWithdrawalCard = {
   withdrawalId?: string;
-  brand: "visa" | "mastercard" | "uzcard" | "humo" | "other";
+  brand: "visa" | "mastercard" | "uzcard" | "humo" | "unionpay" | "other";
   last4: string;
   holderName: string;
   expiration: string;

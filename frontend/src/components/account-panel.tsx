@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { AppText } from "@/components/app-text";
 import { Avatar } from "@/components/avatar";
 import { AppButton } from "@/components/buttons";
@@ -13,11 +13,15 @@ import { useAppTheme } from "@/hooks/use-app-theme";
 import { useChallenges } from "@/hooks/use-challenges";
 import { useAccountWallet } from "@/hooks/use-account-wallet";
 import { useReferrals } from "@/hooks/use-referrals";
+import { useTranslation } from "@/hooks/use-translation";
 import { useAccountCopy } from "@/lib/account-copy";
 import { authApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { sharePublicProfile } from "@/lib/profile-link";
+import { isTelegramMiniApp } from "@/lib/telegram-context";
 import { useAppStore } from "@/store/app-store";
+
+const switchAccountLabel = { ru: "Сменить аккаунт", uz: "Hisobni almashtirish", en: "Switch account" };
 export function AccountPanel() {
   const theme = useAppTheme(),
     router = useRouter(),
@@ -177,6 +181,8 @@ export function AccountActions() {
   const c = useAccountCopy(),
     router = useRouter(),
     client = useQueryClient();
+  const { language } = useTranslation();
+  const miniApp = Platform.OS === "web" && isTelegramMiniApp();
   const user = useAppStore((s) => s.user),
     token = useAppStore((s) => s.accessToken),
     refreshToken = useAppStore((s) => s.refreshToken),
@@ -187,13 +193,24 @@ export function AccountActions() {
     setBusy(true);
     try {
       if (token) await authApi.logout(token, refreshToken).catch(() => {});
-      client.removeQueries();
+      if (miniApp) client.clear();
+      else client.removeQueries();
       logout();
-      router.replace("/login");
+      router.replace(miniApp ? { pathname: "/login", params: { chooseAccount: "1" } } : "/login");
     } finally {
       setBusy(false);
     }
   };
+  const signOutButton = (
+    <AppButton
+      variant="ghost"
+      icon={miniApp ? "swap-horizontal-outline" : "log-out-outline"}
+      disabled={busy}
+      onPress={() => void signOut()}
+    >
+      {miniApp ? switchAccountLabel[language] : c.logout}
+    </AppButton>
+  );
   return (
     <View style={{ gap: 10, marginTop: 20 }}>
       <AppButton
@@ -203,14 +220,7 @@ export function AccountActions() {
       >
         {c.share}
       </AppButton>
-      <AppButton
-        variant="ghost"
-        icon="log-out-outline"
-        disabled={busy}
-        onPress={() => void signOut()}
-      >
-        {c.logout}
-      </AppButton>
+      {miniApp ? <View testID="mini-app-switch-account">{signOutButton}</View> : signOutButton}
     </View>
   );
 }

@@ -1,3 +1,4 @@
+import {focusRef} from '@/components/petpal';
 import {Pet,useStep,stepTo} from '@/components/petpal';
 import { FeedAd } from "@/components/feed-ad";
 import { useUiCopy } from "@/components/localized-native";
@@ -58,8 +59,8 @@ function OpenLeaderboardModal({ visible, onClose }: { visible: boolean; onClose:
   const { copyText, copyContent } = useUiCopy();
   const theme = useAppTheme();
   const blurTarget = useModalBlurTarget();
-  const step=useStep(), sheetRef=useRef<View>(null);
   const router = useRouter();
+  const stage=useStep();
   const { language } = useTranslation();
   const c = copy[language];
   const reduceMotion = useReducedMotion();
@@ -275,7 +276,7 @@ function OpenLeaderboardModal({ visible, onClose }: { visible: boolean; onClose:
             { transform: [{ translateY }], shadowColor: "#000000" },
           ]}
         >
-          <View ref={sheetRef} collapsable={false} style={[styles.sheetGlass, { backgroundColor: edgeSolid }]}>
+          <View ref={focusRef("pet-leaders")} collapsable={false} testID="pet-leaders" style={[styles.sheetGlass, { backgroundColor: edgeSolid }]}>
             <View
               onLayout={(event) => setFiltersWidth(event.nativeEvent.layout.width)}
               style={[styles.filters, { backgroundColor: theme.primarySoft }]}
@@ -321,7 +322,7 @@ function OpenLeaderboardModal({ visible, onClose }: { visible: boolean; onClose:
             </View>
 
             <Animated.View
-              ref={paginationRegion}
+              ref={Platform.OS==="web"?paginationRegion:focusRef("leaderboard-scroll")}
               onTouchStart={(event) => { touchY.current = event.nativeEvent.pageY; }}
               onTouchMove={(event) => {
                 const nextY = event.nativeEvent.pageY;
@@ -461,8 +462,9 @@ function OpenLeaderboardModal({ visible, onClose }: { visible: boolean; onClose:
             </Animated.View>
           </View>
         </Animated.View>
-        {step===2?<Pet step={2} target={sheetRef} inside next={()=>{stepTo(3);router.replace('/challenges' as never)}}/>:null}
       </View>
+      {Platform.OS!=="web"&&stage===2?<Pet inside key="leaders" step={2} target="pet-leaders" next={()=>stepTo(7)}/>:null}
+      {Platform.OS!=="web"&&stage===7?<Pet inside key="prizes" step={7} target="leaderboard-scroll" next={()=>{stepTo(3);router.replace('/challenges' as never)}}/>:null}
     </Modal>
   );
 }

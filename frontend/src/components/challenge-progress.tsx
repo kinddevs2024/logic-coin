@@ -1,4 +1,6 @@
-import {Pet,useStep,stepTo} from '@/components/petpal';
+import {focusRef} from '@/components/petpal';
+import {Pet, useStep, stepTo, tour, restore, owner} from '@/components/petpal';
+import { withDailyChallengeGameCount } from "@/lib/date";
 import {ChallengeTimeWater} from "./challenge-time-water";
 import { useUiCopy } from "@/components/localized-native";
 
@@ -9,7 +11,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { gameCoverFor } from "@/constants/game-covers";
 import { AppText } from "@/components/app-text";
 import { Avatar } from "@/components/avatar";
 import { GlassSurface } from "@/components/glass-surface";
@@ -19,6 +20,7 @@ import { useAppTheme } from "@/hooks/use-app-theme";
 import { useTranslation } from "@/hooks/use-translation";
 import { challengesApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
+import { playerProfileRoute } from "@/lib/player-profile-navigation";
 import { createRankingSnapshotRecovery, shouldRetryRankingPage } from "@/lib/ranking-snapshot-recovery";
 import { useAppStore } from "@/store/app-store";
 import type { TodayChallenges } from "@/types";
@@ -33,7 +35,7 @@ const challengeRules = {
   ru: {
     title: "Правила челленджа",
     paragraphs: [
-      "Ежедневный челлендж состоит из шести игр. Заверши все игры дня. Перед началом можно потренироваться в разделе «Игры». Основное прохождение доступно один раз в день; дополнительные попытки возможны только по предусмотренным в приложении правилам.",
+      "Ежедневный челлендж состоит из {gameCount} игр. Заверши все игры дня. Перед началом можно потренироваться в разделе «Игры». Основное прохождение доступно один раз в день; дополнительные попытки возможны только по предусмотренным в приложении правилам.",
       "Счёт начинается с нуля. coin зависят от результата: правильных действий и прохождения игры. Результат и начисление сохраняются на сервере — для этого нужен интернет. Повтор уже зачтённой игры сам по себе не начисляет новую награду.",
       "Место в рейтинге определяется coin текущего челленджа. При одинаковой сумме выше участник, прошедший больше игр; затем учитывается время завершения.",
       "Реклама и подарки могут дать дополнительные coin, время или разрешённый повтор. Рекламная награда начисляется только после подтверждённого просмотра; она не гарантируется, если реклама недоступна.",
@@ -43,7 +45,7 @@ const challengeRules = {
   en: {
     title: "Challenge rules",
     paragraphs: [
-      "The daily challenge contains six games. Complete all games for the day. You can practice in the Games section first. The main run is available once a day; extra attempts are allowed only under the rules provided in the app.",
+      "The daily challenge contains {gameCount} games. Complete all games for the day. You can practice in the Games section first. The main run is available once a day; extra attempts are allowed only under the rules provided in the app.",
       "Your score starts at zero. coin depend on your performance and correct actions. Results and rewards are saved on the server, so internet access is required. Replaying an already credited game does not automatically earn a new reward.",
       "Ranking is based on coin earned in this challenge. Ties are resolved by the number of completed games, then completion time.",
       "Ads and gifts may provide extra coin, time or an authorized replay. Ad rewards require a verified viewing and are not guaranteed when ads are unavailable.",
@@ -53,7 +55,7 @@ const challengeRules = {
   uz: {
     title: "Sinov qoidalari",
     paragraphs: [
-      "Kunlik sinov oltita o‘yindan iborat. Shu kunning barcha o‘yinlarini yakunlang. Avval «O‘yinlar» bo‘limida mashq qilishingiz mumkin. Asosiy ishtirok kuniga bir marta; qo‘shimcha urinishlar faqat ilovada ko‘rsatilgan qoidalarga muvofiq beriladi.",
+      "Kunlik sinov {gameCount} o‘yindan iborat. Shu kunning barcha o‘yinlarini yakunlang. Avval «O‘yinlar» bo‘limida mashq qilishingiz mumkin. Asosiy ishtirok kuniga bir marta; qo‘shimcha urinishlar faqat ilovada ko‘rsatilgan qoidalarga muvofiq beriladi.",
       "Hisob noldan boshlanadi. Coinlar to‘g‘ri harakatlar va o‘yin natijasiga bog‘liq. Natija va mukofot serverda saqlanadi, buning uchun internet kerak. Avval hisoblangan o‘yinni takrorlash o‘z-o‘zidan yangi mukofot bermaydi.",
       "Reyting shu sinovda yig‘ilgan coinlar bo‘yicha tuziladi. Coinlar teng bo‘lsa, ko‘proq o‘yin tugatgan qatnashchi yuqorida turadi; keyin tugatish vaqti hisobga olinadi.",
       "Reklama va sovg‘alar qo‘shimcha coin, vaqt yoki ruxsat etilgan qayta o‘ynash imkonini berishi mumkin. Reklama mukofoti ko‘rish tasdiqlangandan so‘ng beriladi; reklama mavjud bo‘lmasa mukofot kafolatlanmaydi.",
@@ -66,7 +68,7 @@ const HEIGHT = ROW * 3.5 + 16;
 
 export function ChallengeProgress({ today }: { today?: TodayChallenges }) {
   const step=useStep();
-  if(step===5)return <ActiveChallengeProgress key="daily-tour" today={today}/>;
+  if(step===5)return <ActiveChallengeProgress key="pet-daily" today={today}/>;
   if (today && !today.available) return <ChallengeEmptyState nextAt={today.nextChallengeAt} />;
   if (today?.available && today.endsAt && !today.totalCoinsToday && !today.games.some(game => game.state.status === "started" || game.state.status === "completed")) return <ChallengeReady today={today} />;
   return <ActiveChallengeProgress key={`${today?.dayKey}:${today?.revision}:${today?.totalCoinsToday}:${today?.completedCount}`} today={today} />;
@@ -115,15 +117,16 @@ function ChallengeReadyClock({ today, focused, onRules }: { today: TodayChalleng
 function ActiveChallengeProgress({ today }: { today?: TodayChallenges }) {
   const { copyText, copyContent, formatCopy } = useUiCopy();
   const theme = useAppTheme();
-  const { language } = useTranslation();
+  const { language, t } = useTranslation();
+  const router = useRouter();
   const token = useAppStore(s => s.accessToken);
   const currentUser = useAppStore(s => s.user);
   const focused = useIsFocused();
   const c = copy[language];
   const rules = challengeRules[language];
   const [info, setInfo] = useState(false);
-  const router=useRouter(); const [opened,setDetails]=useState(false);
-  const step=useStep(),dailyRef=useRef<View>(null);
+  const [opened,setDetails]=useState(false);
+  const step=useStep();
   const details=opened||step===5;
   const client = useQueryClient();
   const queryKey = useMemo(() => ["challenges", "progress-scroll", token, today?.dayKey, today?.revision, today?.totalCoinsToday, today?.completedCount],
@@ -271,10 +274,35 @@ function ActiveChallengeProgress({ today }: { today?: TodayChallenges }) {
     </GlassSurface></Pressable>
     {details ? <Modal visible animationType="slide" onRequestClose={() => setDetails(false)}>
       <SafeAreaView style={[styles.detailsScreen, { backgroundColor: theme.background }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={copyText(c.close)} onPress={() => setDetails(false)} style={styles.detailsClose}><Ionicons name="close" size={28} color={String(theme.primary)} /></Pressable>
-        <View ref={dailyRef} collapsable={false} style={{ flex: 1 }} onLayout={event => setDetailsHeight(event.nativeEvent.layout.height)}>
+        <View style={styles.detailsHeader}>
+          <Pressable accessibilityRole="button" accessibilityLabel={language === "uz" ? "Orqaga" : language === "en" ? "Back" : "Назад"}
+            onPress={() => setDetails(false)} style={styles.detailsClose}>
+            <Ionicons name="chevron-back" size={25} color={String(theme.primary)} />
+          </Pressable>
+          <AppText variant="heading" accessibilityRole="header" numberOfLines={1} style={styles.detailsHeading}>
+            {language === "uz" ? "Bugungi sinov" : language === "en" ? "Today’s challenge" : "Сегодняшний челлендж"}
+          </AppText>
+        </View>
+        <View collapsable={false} ref={focusRef("pet-daily")} testID="pet-daily" style={{ flex: 1 }} onLayout={event => setDetailsHeight(event.nativeEvent.layout.height)}>
         <Animated.FlatList key={detailsRevision} data={detailRows} keyExtractor={row => row.userId} contentContainerStyle={styles.detailsContent} onContentSizeChange={(_width, height) => setDetailsContentHeight(height)} scrollEventThrottle={16} onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: detailsScrollY } } }], { useNativeDriver: Platform.OS !== "web" })} initialNumToRender={8} maxToRenderPerBatch={4} windowSize={5} onEndReachedThreshold={0.3} onEndReached={loadDetailPage}
-        renderItem={({ item: row }) => <GlassSurface variant="strong" style={[styles.detailsRank, row.isSelf && { opacity: 0 }]}><AppText variant="label" style={{ width: 24, textAlign: "center", color: row.rank <= 3 ? "#EFA215" : theme.textMuted }}>{copyContent(row.rank)}</AppText><Avatar userId={row.userId} name={row.name} avatarUrl={row.avatarUrl} size={44} /><AppText numberOfLines={1} style={{ flex: 1, minWidth: 0, fontWeight: "700" }}>{row.name}</AppText><ChallengeRankingAmounts cashUnits={row.cashUnits ?? 0} totalCoins={row.totalCoins} /></GlassSurface>}
+        renderItem={({ item: row }) => row.isSelf ? <View style={styles.detailsRank} /> : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={formatCopy("{0}: {1}", [t("home.drawer.profile"), row.name])}
+            onPress={() => {
+              setDetails(false);
+              router.push(playerProfileRoute(row.userId) as never);
+            }}
+            style={({ pressed }) => pressed ? { opacity: 0.78 } : undefined}
+          >
+            <GlassSurface variant="strong" style={styles.detailsRank}>
+              <AppText variant="label" style={{ width: 24, textAlign: "center", color: row.rank <= 3 ? "#EFA215" : theme.textMuted }}>{copyContent(row.rank)}</AppText>
+              <Avatar userId={row.userId} name={row.name} avatarUrl={row.avatarUrl} size={44} />
+              <AppText numberOfLines={1} style={{ flex: 1, minWidth: 0, fontWeight: "700" }}>{row.name}</AppText>
+              <ChallengeRankingAmounts cashUnits={row.cashUnits ?? 0} totalCoins={row.totalCoins} />
+            </GlassSurface>
+          </Pressable>
+        )}
         ListHeaderComponent={step===5?null:
         <View onLayout={event => setSummaryHeight(event.nativeEvent.layout.height)}><GlassSurface variant="strong" style={styles.detailsSummary}>
           <View style={styles.detailsMetrics}>
@@ -284,12 +312,21 @@ function ActiveChallengeProgress({ today }: { today?: TodayChallenges }) {
           </View>
           <View style={styles.detailsMetricRow}>
             <Ionicons name="cash-outline" size={24} color={String(theme.primary)} />
-            <AppText variant="label" numberOfLines={1} adjustsFontSizeToFit style={{ flexShrink: 1 }}>{copyContent(formatMoney(detailProgress?.projectedCashUnits ?? 0))} / {copyContent(formatMoney(today?.prizes?.poolUnits ?? 0))}</AppText>
+            <AppText variant="label" numberOfLines={1} adjustsFontSizeToFit style={{ flexShrink: 1 }}>{copyContent(formatMoney(detailProgress?.projectedCashUnits ?? 0))}</AppText>
           </View>
-          <AppText variant="label">{copyContent(selfStats?.completedGamesCount ?? today?.completedCount ?? 0)}/{copyContent(today?.totalCount ?? 0)} {copyContent(c.completed)}</AppText>
           </View>
-          <View style={styles.detailsGames}>
-          {(today?.games ?? []).map(game => <View key={game.key} accessibilityLabel={formatCopy("{0}: {1} coin", [game.title, game.state.coinsAwarded])} style={styles.detailsGame}><Image source={gameCoverFor(game.key)} style={styles.detailsGameIcon} resizeMode="contain" /><AppText variant="label">+{copyContent(game.state.coinsAwarded)}</AppText></View>)}
+          <View style={[styles.detailsGames, { borderTopColor: theme.border }]}>
+            {(today?.games ?? []).map(game => {
+              const earned = game.state.coinsAwarded;
+              return (
+              <View key={game.key} style={[styles.detailsGame, { backgroundColor: theme.surfaceRaised, borderColor: theme.border }]}>
+                <AppText variant="caption" numberOfLines={1} adjustsFontSizeToFit style={styles.detailsGameName}>{copyContent(game.title)}</AppText>
+                <AppText variant="caption" muted={!earned} color={earned ? String(theme.primary) : undefined} style={styles.detailsGameScore}>
+                  {earned ? `+${copyContent(earned)}` : "—"}
+                </AppText>
+              </View>
+              );
+            })}
           </View>
         </GlassSurface></View>}
         ListFooterComponent={ranking.isError ? <Pressable onPress={() => { rankingRecovery.allowNextReset(); resetDetails(); }}><AppText>{copyContent(c.retry)}</AppText></Pressable> : ranking.isPending || ranking.isFetchingNextPage ? <ActivityIndicator color={String(theme.primary)} /> : null} />
@@ -302,8 +339,8 @@ function ActiveChallengeProgress({ today }: { today?: TodayChallenges }) {
           <ChallengeRankingAmounts cashUnits={selfStats.cashUnits ?? 0} totalCoins={selfStats.totalCoins} />
         </GlassSurface></Animated.View> : null}
         </View>
-        {step===5?<Pet step={5} inside target={dailyRef} next={()=>{stepTo(6);router.replace('/' as never)}}/>:null}
       </SafeAreaView>
+      {Platform.OS!=="web"&&step===5?<Pet inside step={5} target="pet-daily" next={()=>{stepTo(6);router.replace('/' as never)}}/>:null}
     </Modal> : null}
     <ChallengeRulesModal visible={info} dayKey={today?.dayKey} onClose={() => setInfo(false)} />
   </>;
@@ -338,7 +375,7 @@ function ChallengeRulesModal({ visible, dayKey, onClose }: { visible: boolean; d
           <AppText variant="heading" accessibilityRole="header">{copyContent(rules.title)}</AppText>
           <ScrollView style={styles.rulesScroll} contentContainerStyle={styles.rulesContent} showsVerticalScrollIndicator>
             {visible ? <ChallengeRulePrizes dayKey={dayKey} /> : null}
-            {rules.paragraphs.map((paragraph, index) => <AppText key={index}>{copyContent(index + 1)}. {copyContent(paragraph)}</AppText>)}
+            {rules.paragraphs.map((paragraph, index) => <AppText key={index}>{copyContent(index + 1)}. {copyContent(withDailyChallengeGameCount(paragraph, dayKey))}</AppText>)}
           </ScrollView>
           <Pressable accessibilityRole="button" onPress={onClose}><AppText variant="label" color={String(theme.primary)}>{copyContent(c.close)}</AppText></Pressable>
         </GlassSurface>
@@ -347,17 +384,20 @@ function ChallengeRulesModal({ visible, dayKey, onClose }: { visible: boolean; d
 }
 const styles = StyleSheet.create({
   detailsScreen: { flex: 1 },
-  detailsClose: { alignSelf: "flex-end", padding: 16 },
+  detailsHeader: { marginHorizontal: 20, marginBottom: 10, minHeight: 50, flexDirection: "row", alignItems: "center", gap: 8 },
+  detailsClose: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
+  detailsHeading: { flex: 1, minWidth: 0 },
   detailsContent: { paddingHorizontal: 20, paddingBottom: 100, gap: 12 },
-  detailsSummary: { padding: 18, borderRadius: 28, flexDirection: "row", gap: 16 },
-  detailsMetrics: { flex: 1, justifyContent: "center", gap: 16 },
+  detailsSummary: { padding: 14, borderRadius: 24, gap: 10 },
+  detailsMetrics: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
   detailsSelf: { position: "absolute", top: 0, left: 20, right: 20 },
   detailsFadeTop: { position: "absolute", top: 0, left: 0, right: 0, height: 18 },
   detailsFadeBottom: { position: "absolute", bottom: 0, left: 0, right: 0, height: 88 },
   detailsMetricRow: { flexDirection: "row", alignItems: "center", gap: 7 },
-  detailsGames: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignContent: "center", gap: 4 },
-  detailsGame: { width: "31%", alignItems: "center", gap: 4, paddingVertical: 8 },
-  detailsGameIcon: { width: 38, height: 38, borderRadius: 19, overflow: "hidden" },
+  detailsGames: { flexDirection: "row", flexWrap: "wrap", gap: 6, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
+  detailsGame: { flexBasis: "47%", flexGrow: 1, minWidth: 0, minHeight: 34, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 9 },
+  detailsGameName: { flex: 1, minWidth: 0 },
+  detailsGameScore: { fontVariant: ["tabular-nums"] },
   detailsRank: { height: 72, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, borderRadius: 18 },
   ready: { borderRadius: 30, padding: 24, minHeight: 216, overflow: "hidden", alignItems: "center", justifyContent: "center", gap: 6 },
   countdown: { fontSize: 56, lineHeight: 66, fontWeight: "900", fontVariant: ["tabular-nums"] },

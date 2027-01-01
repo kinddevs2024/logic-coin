@@ -1,5 +1,10 @@
+import { useTranslation } from "@/hooks/use-translation";
+import { ProfileButton, SettingsButton } from "@/components/account-controls";
+import { useLiveUpdatesConnected } from "@/hooks/use-live-updates-connected";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Svg, { Circle, Path } from "react-native-svg";
 import {playerProfileRoute} from "@/lib/player-profile-navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type PropsWithChildren } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
@@ -12,23 +17,20 @@ import {
   Platform,
   PanResponder,
   type ViewStyle,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
-import Reanimated, { FadeInRight, FadeOutRight, useReducedMotion } from "react-native-reanimated";
-import MaskedView from "@react-native-masked-view/masked-view";
-import { LinearGradient } from "expo-linear-gradient";
+import { useReducedMotion } from "react-native-reanimated";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { MotionEntrance } from "@/components/motion-entrance";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ProfileDrawer } from "@/components/profile-drawer";
-import { OfficialBadge } from "./official-badge";
 import { useDismissSearch } from "./use-dismiss-search";
 import { AppFrame } from "@/components/app-frame";
-import { useNavigationBarScroll } from "@/components/navigation-blur-target";
 import { AppText } from "@/components/app-text";
 import { LogoMark } from "@/components/logo";
 import { Avatar } from "@/components/avatar";
@@ -36,30 +38,37 @@ import { useAppTheme } from "@/hooks/use-app-theme";
 import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
 import { useAppStore } from "@/store/app-store";
 import { chatApi, chatMediaUrl, type ChatRoom } from "@/lib/chat-api";
+import { chatHistoryOptions } from "@/lib/chat-history-query";
 import { compareChatRooms, prioritizeOfficialChatRooms } from "@/lib/chat-order";
 import { useChatCopy } from "@/lib/chat-copy";
-
 import { ChatAction, ChatSheet } from "./chat-sheet";
+import { canDeleteChat, ChatDeleteConfirm, useChatDeleteCopy } from "./chat-delete";
 import { ApiError, meApi } from "@/lib/api";
 import {InviteFriendsSheet} from "./invite-friends-sheet";
 import { ChatRoomInfo } from "./chat-room-info";
 
-const nativeChatEntrance = FadeInRight.duration(165).withInitialValues({
-  opacity: 0.82,
-  transform: [{ translateX: 28 }],
-});
-const nativeChatExit = FadeOutRight.duration(155);
+const loadConversationPane = () => import("./conversation-pane").then(module => ({ default: module.ConversationPane }));
+const ConversationPane = lazy(loadConversationPane);
 
-type ConversationPaneProps = ComponentProps<typeof import("./conversation-pane").ConversationPane>;
-function loadConversationPane() {
-  return require("./conversation-pane") as typeof import("./conversation-pane");
+function ChatStar({ size }: { size: number }) {
+  return <Svg width={size} height={size} viewBox="0 0 512 512" accessible={false}>
+    <Circle cx={256} cy={256} r={252} fill="#3db897" />
+    <Path fill="#fff" strokeLinejoin="round" stroke="#fff" strokeWidth={32}
+      d="M256 140 L291 216 L378 229 L319 289 L331 372 L256 336 L181 372 L193 289 L134 229 L221 216 Z" />
+  </Svg>;
 }
-function DeferredConversationPane(props: ConversationPaneProps) {
-  const { ConversationPane } = loadConversationPane();
-  return <ConversationPane {...props} />;
-}
+
+const roomActions = {
+  ru: { mark: "Закрепить", unmark: "Открепить" },
+  en: { mark: "Pin", unmark: "Unpin" },
+  uz: { mark: "Mahkamlash", unmark: "Mahkamdan olish" },
+};
+const officialRoom = (room: ChatRoom) => Boolean(room.systemKey || room.isOfficial);
+type RoomPreference = { marked?: boolean };
+type RoomPreferences = Record<string, RoomPreference>;
+
 export function MessagesScreen() {
-  const reportNavigationScroll = useNavigationBarScroll();
+  const { t: translate } = useTranslation();
   const theme = useAppTheme(),
     c = useChatCopy(),
     router = useRouter(),
@@ -73,6 +82,36 @@ export function MessagesScreen() {
     user = useAppStore((s) => s.user),
     focused = useIsFocused(),
     client = useQueryClient();
+  const roomLanguage = useAppStore(state => state.language) ?? "uz";
+  const actionCopy = roomActions[roomLanguage];
+  const deleteCopy = useChatDeleteCopy();
+  const storageKey = user?.id ? `chat-list-preferences:${user.id}` : null;
+  const [savedPreferences, setSavedPreferences] = useState<{ key: string; items: RoomPreferences } | null>(null);
+  const preferences = savedPreferences?.key === storageKey ? savedPreferences?.items ?? {} : {};
+  const [roomMenu, setRoomMenu] = useState<ChatRoom | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => {
+    if (!storageKey) return;
+    let active = true;
+    void AsyncStorage.getItem(storageKey).then(value => {
+      if (active) setSavedPreferences({ key: storageKey, items: value ? JSON.parse(value) : {} });
+    }).catch(() => {
+      if (active) setSavedPreferences({ key: storageKey, items: {} });
+    });
+    return () => { active = false; };
+  }, [storageKey]);
+  const isMarked = (room: ChatRoom) => preferences[room.id]?.marked ?? (officialRoom(room) || room.pinned);
+  const updateRoomPreference = async (room: ChatRoom, update: RoomPreference) => {
+    if (!storageKey || savedPreferences?.key !== storageKey) return;
+    const items = { ...preferences, [room.id]: { ...preferences[room.id], ...update } };
+    try {
+      await AsyncStorage.setItem(storageKey, JSON.stringify(items));
+      setSavedPreferences({ key: storageKey, items });
+      setRoomMenu(null);
+    } catch {
+      setError(c.error);
+    }
+  };
   const [nickname, setNickname] = useState("");
   const [nicknameError, setNicknameError] = useState("");
   const [savingNickname, setSavingNickname] = useState(false);
@@ -80,7 +119,6 @@ export function MessagesScreen() {
   const insets = useSafeAreaInsets();
   const chatOpen = Boolean(params.chat);
   const ChatTransition = Platform.OS === "web" && isDesktop ? MotionEntrance : View;
-  const ConversationContainer = Platform.OS === "web" ? Animated.View : Reanimated.View;
   const closeConversation = useCallback(() => {
     Keyboard.dismiss();
     router.setParams({ chat: "", messageSearch: "" });
@@ -105,9 +143,7 @@ export function MessagesScreen() {
   }, [chatOpen, focused, closeConversation]);
 
   const [invitingFriends,setInvitingFriends]=useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchMounted, setSearchMounted] = useState(false);
   const [searchWidth, setSearchWidth] = useState(320);
   const searchBox = useRef<View>(null);
   const [searchMotion] = useState(() => new Animated.Value(0));
@@ -117,11 +153,9 @@ export function MessagesScreen() {
       toValue: searchOpen ? 1 : 0,
       duration: reducedMotion ? 0 : 220,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== "web",
+      useNativeDriver: false,
     });
-    animation.start(({ finished }) => {
-      if (finished && !searchOpen) setSearchMounted(false);
-    });
+    animation.start();
     return () => animation.stop();
   }, [searchOpen, searchMotion, reducedMotion]);
   const [filter, setFilter] = useState("all"),
@@ -130,6 +164,26 @@ export function MessagesScreen() {
     [creating, setCreating] = useState<
       "menu" | "direct" | "group" | "channel" | null
     >(null);
+  const [fadeListStart, setFadeListStart] = useState(false);
+  const listStartFade = useRef(false);
+  const handleChatListScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const shouldFade = event.nativeEvent.contentOffset.y > 2;
+    if (shouldFade === listStartFade.current) return;
+    listStartFade.current = shouldFade;
+    setFadeListStart(shouldFade);
+  }, []);
+  const folderViewport = useRef({ width: 0, content: 0, offset: 0 });
+  const [folderFade, setFolderFade] = useState({ left: false, right: false });
+  const updateFolderFade = useCallback((change: Partial<typeof folderViewport.current>) => {
+    const next = { ...folderViewport.current, ...change };
+    folderViewport.current = next;
+    const left = next.offset > 2;
+    const right = next.width > 0 && next.content - next.width - next.offset > 2;
+    setFolderFade(previous => previous.left === left && previous.right === right ? previous : { left, right });
+  }, []);
+  const folderMask = Platform.OS === "web" && (folderFade.left || folderFade.right) ? {
+    maskImage: `linear-gradient(to right, ${folderFade.left ? "transparent, black 22px" : "black"}, ${folderFade.right ? "black calc(100% - 22px), transparent" : "black"})`,
+  } as ViewStyle : undefined;
   const [folderMotion] = useState(() => new Animated.Value(1));
   const [folderBounds, setFolderBounds] = useState<Record<string, {x:number;y:number;width:number;height:number}>>({});
   const [folderIndicator] = useState(() => ({x:new Animated.Value(0),y:new Animated.Value(0),width:new Animated.Value(0),height:new Animated.Value(0)}));
@@ -161,19 +215,6 @@ export function MessagesScreen() {
   const closeSearch = useCallback(() => { setSearchOpen(false); setSearch(""); setDebounced(""); Keyboard.dismiss(); }, []);
   useDismissSearch(searchOpen, closeSearch);
   useEffect(() => {
-    if (Platform.OS !== "android" || !focused || !searchOpen) return;
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      closeSearch();
-      return true;
-    });
-    // Android can handle Back in the keyboard before React Native sees it.
-    const keyboard = Keyboard.addListener("keyboardDidHide", closeSearch);
-    return () => {
-      back.remove();
-      keyboard.remove();
-    };
-  }, [closeSearch, focused, searchOpen]);
-  useEffect(() => {
     const timer = setTimeout(() => setDebounced(search.trim()), 350);
     return () => clearTimeout(timer);
   }, [search]);
@@ -189,19 +230,11 @@ export function MessagesScreen() {
       hide.remove();
     };
   }, []);
-  const folderScroll = useRef({ offset: 0, width: 0, contentWidth: 0 });
-  const [folderEdges, setFolderEdges] = useState({ left: false, right: false });
-  const updateFolderEdges = (dimensions: Partial<typeof folderScroll.current>) => {
-    const scroll = Object.assign(folderScroll.current, dimensions);
-    const left = scroll.offset > 2;
-    const right = scroll.contentWidth - scroll.width - scroll.offset > 2;
-    setFolderEdges(current => current.left === left && current.right === right ? current : { left, right });
-  };
   const folderWheel = useRef({ amount: 0, last: 0 });
   const pointerSwipe = useRef({ x: 0, y: 0, active: false, suppressUntil: 0 });
   const changeFolder = (direction: number) =>
     setFilter((current) => {
-      const folders = ["all", "direct", "support", "group", "channel", "requests"];
+      const folders = ["all", "direct", ...(user.role === "user" ? ["support"] : []), "group", "channel", "requests"];
       return folders[
         Math.max(0, Math.min(folders.length - 1, folders.indexOf(current) + direction))
       ]!;
@@ -220,7 +253,7 @@ export function MessagesScreen() {
           if (Math.abs(gesture.dx) > 50) changeFolder(gesture.dx < 0 ? 1 : -1);
         },
       }),
-    [chatOpen, searchOpen],
+    [chatOpen, searchOpen, user.role],
   );
   const wheelProps =
     Platform.OS === "web"
@@ -262,12 +295,13 @@ export function MessagesScreen() {
           },
         }
       : {};
+  const connected = useLiveUpdatesConnected(token);
   const query = useQuery({
     queryKey: ["chat-list", token],
     enabled: Boolean(token),
     queryFn: () => chatApi.list(token!),
     staleTime: 15_000,
-    refetchInterval: focused ? 30_000 : false,
+    refetchInterval: focused ? (connected ? 60_000 : 15_000) : false,
   });
   const requestsQuery = useQuery({queryKey: ["chat-friend-requests", token], enabled: Boolean(token), queryFn: () => chatApi.friendRequests(token!), refetchInterval: focused ? 10_000 : false});
   const [requestBusy, setRequestBusy] = useState<string | null>(null);
@@ -292,11 +326,21 @@ export function MessagesScreen() {
     [query.data],
   );
   const listedRoom = chats.find((room) => room.id === params.chat);
+  const prefetchConversation = useCallback((id: string, search: string) => {
+    if (Platform.OS !== "web" || !token || !/^[a-f\d]{24}$/i.test(id)) return;
+    void loadConversationPane().catch(() => {});
+    void client.prefetchInfiniteQuery(chatHistoryOptions(client, token, id, search.trim()));
+  }, [client, token]);
+  useEffect(() => {
+    if (focused && params.chat) prefetchConversation(params.chat, params.messageSearch ?? "");
+  }, [focused, params.chat, params.messageSearch, prefetchConversation]);
+
   // A push can reference a new conversation absent from the restored list.
   // Fetch it now instead of waiting for the list's polling/stale interval.
   const openingChat = useQuery({
     queryKey: ["chat-open", token, params.chat],
-    enabled: Boolean(token && focused && params.chat && !listedRoom),
+    enabled: Boolean(token && focused && params.chat && !listedRoom &&
+      (Platform.OS !== "web" || (query.isFetched && !query.isFetching))),
     queryFn: () => chatApi.list(token!),
     staleTime: 0,
     gcTime: 0,
@@ -306,15 +350,6 @@ export function MessagesScreen() {
     if (openingChat.data) client.setQueryData(["chat-list", token], openingChat.data);
   }, [openingChat.data, client, token]);
   const selected = listedRoom ?? openingChat.data?.chats.find(room => room.id === params.chat);
-  const canPrepareConversation = chats.length > 0;
-  useEffect(() => {
-    if (Platform.OS === "web" || !focused || chatOpen || !canPrepareConversation) return;
-    // Prepare the code after the list renders so the first tap doesn't have to
-    // initialize the conversation screen and its dependencies.
-    const idle = requestIdleCallback(() => { loadConversationPane(); });
-    return () => cancelIdleCallback(idle);
-  }, [canPrepareConversation, chatOpen, focused]);
-
   const desktopChatMotion = Platform.OS === "web" && isDesktop;
   const [leavingChat, setLeavingChat] = useState<{ room: ChatRoom; search: string } | null>(null);
   const retainedChat = useRef<typeof leavingChat>(null);
@@ -348,11 +383,11 @@ export function MessagesScreen() {
     const counts: Record<string, number> = {all: 0, direct: 0, support: 0, group: 0, channel: 0};
     for (const room of chats) {
       counts.all += room.unread;
-      counts[room.kind] += room.unread;
+      counts[room.kind === "support" && user.role !== "user" ? "direct" : room.kind] += room.unread;
     }
     counts.requests = requestsQuery.data?.requests.length ?? 0;
     return counts;
-  }, [chats, requestsQuery.data]);
+  }, [chats, requestsQuery.data, user.role]);
   const roomTitle = (room: ChatRoom) =>
     room.systemKey === "news"
       ? c.news
@@ -361,20 +396,26 @@ export function MessagesScreen() {
         : room.kind === "support" && room.isOfficial
           ? c.support
           : room.title;
-  const shown = (filter === "all" && !debounced ? prioritizeOfficialChatRooms(chats) : chats).filter(
+  const shown = chats.filter(
     (room) =>
       ((searchOpen && Boolean(debounced)) ||
         filter === "all" ||
-        (filter === "direct" && room.kind === "direct") ||
+        (filter === "direct" && (room.kind === "direct" || (user.role !== "user" && room.kind === "support"))) ||
         (filter === "support" && room.kind === "support") ||
         (filter === "group" && room.kind === "group") ||
         (filter === "channel" && room.kind === "channel")) &&
       (!debounced ||
         roomTitle(room).toLowerCase().includes(debounced.toLowerCase())),
   );
+  const orderedRooms = [
+    ...prioritizeOfficialChatRooms(shown.filter(isMarked)),
+    ...shown.filter(room => !isMarked(room)).sort((a, b) =>
+      b.unread - a.unread || Date.parse(b.lastMessageAt) - Date.parse(a.lastMessageAt)),
+  ];
   const open = useCallback(
     (id: string, messageSearch = "") => {
       if (Date.now() < pointerSwipe.current.suppressUntil) return;
+      prefetchConversation(id, messageSearch);
       router.push({ pathname: "/messages", params: { chat: id, invite: "", messageSearch } });
       setCreating(null);
       setSearch("");
@@ -382,7 +423,7 @@ export function MessagesScreen() {
       setSearchOpen(false);
       Keyboard.dismiss();
     },
-    [router],
+    [prefetchConversation, router],
   );
   const execute = async (task: () => Promise<{ id: string }>) => {
     if (!token || busy) return;
@@ -434,9 +475,14 @@ export function MessagesScreen() {
   ];
   if (!token)
     return (
-      <AppFrame>
+      <AppFrame wide desktopNavigationInset>
+        <View style={[styles.top, { paddingHorizontal: 0 }]}>
+          <ProfileButton />
+          <AppText variant="title" style={{ flex: 1 }}>{c.title}</AppText>
+
+        </View>
         <AppText>{c.emptyBody}</AppText>
-        <ChatAction title={c.profile} onPress={() => router.push("/login")} />
+        <ChatAction title={translate("auth.login")} onPress={() => router.push("/login")} />
       </AppFrame>
     );
   return (
@@ -468,7 +514,6 @@ export function MessagesScreen() {
       }}
     >
       <View
-        collapsable={false}
         onTouchEnd={Platform.OS !== "web" && searchOpen ? event => {
           const { pageX, pageY } = event.nativeEvent;
           searchBox.current?.measureInWindow((x, y, width, height) => {
@@ -496,14 +541,7 @@ export function MessagesScreen() {
             ]}
           >
             <View style={styles.top}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={c.profile}
-                onPress={() => setDrawerOpen(true)}
-                style={styles.avatar}
-              >
-                <Avatar userId={user.id} name={user.name} avatarUrl={user.avatarUrl} size={43} />
-              </Pressable>
+              <ProfileButton />
               <View style={{ flex: 1 }}>
                 <AppText variant="title">{c.title}</AppText>
                 <AppText variant="caption" muted numberOfLines={1}>
@@ -522,100 +560,70 @@ export function MessagesScreen() {
                   color={String(theme.primary)}
                 />
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={c.settings}
-                onPress={() => router.push("/settings")}
-                style={styles.icon}
-              >
-                <Ionicons
-                  name="settings-outline"
-                  size={23}
-                  color={String(theme.primary)}
-                />
-              </Pressable>
+              <SettingsButton />
             </View>
             <View
               onLayout={(event) =>
                 setSearchWidth(event.nativeEvent.layout.width - 32)
               }
-              style={{ height: 60, flexShrink: 0 }}
+              testID="messages-list-toolbar"
+              style={styles.listToolbar}
             >
-              <Animated.View
-                pointerEvents={searchOpen ? "none" : "auto"}
-                accessibilityElementsHidden={searchOpen}
-                importantForAccessibility={searchOpen ? "no-hide-descendants" : "auto"}
-                style={[
-                  styles.filters,
-                  {
-                    height: "100%",
-                    alignItems: "center",
-                    opacity: searchMotion.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-                  },
-                ]}
-              >
-                <FolderEdgeMask left={folderEdges.left} right={folderEdges.right}>
-                  <ScrollView
-                    horizontal
-                    scrollEventThrottle={32}
-                    onLayout={({ nativeEvent }) => updateFolderEdges({ width: nativeEvent.layout.width })}
-                    onContentSizeChange={contentWidth => updateFolderEdges({ contentWidth })}
-                    onScroll={({ nativeEvent }) => updateFolderEdges({ offset: nativeEvent.contentOffset.x })}
-                    showsHorizontalScrollIndicator={false}
-                    style={{ flex: 1, minWidth: 0 }}
-                    contentContainerStyle={styles.folderStrip}
-                  >
-                    <View style={styles.folderItems}>
-                      <Animated.View testID="messages-folder-indicator" pointerEvents="none" style={{position:"absolute",left:0,top:0,borderRadius:14,backgroundColor:theme.primarySoft,
-                        width:folderIndicator.width,height:folderIndicator.height,opacity:folderBounds[filter]?1:0,
-                        transform:[{translateX:folderIndicator.x},{translateY:folderIndicator.y}]}} />
-                      {[
-                        ["all", c.all],
-                        ["direct", c.direct],
-                        ["support", c.support],
-                        ["group", c.groups],
-                        ["channel", c.channels],
-                        ["requests", c.requests],
-                      ].map(([key, label]) => (
-                        <Pressable
-                          key={key}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: filter === key }}
-                          onPress={() => setFilter(key!)}
-                          onLayout={({nativeEvent:{layout}}) => setFolderBounds(current => {
-                            const old=current[key!];
-                            if(old && old.x===layout.x && old.y===layout.y && old.width===layout.width && old.height===layout.height)return current;
-                            return {...current,[key!]:{x:layout.x,y:layout.y,width:layout.width,height:layout.height}};
-                          })}
-                          style={[
-                            styles.filter,
-                          ]}
-                        >
-                          <AppText
-                            variant="caption"
-                            style={{fontSize:12}}
-                            color={String(
-                              filter === key ? theme.primary : theme.textMuted,
-                            )}
-                          >
-                            {label}
-                          </AppText>
-                          {unreadByFolder[key!] > 0 ? <View accessibilityLabel={`${c.unreadMessages}: ${unreadByFolder[key!]}`} style={{minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, marginLeft: 4, backgroundColor: theme.primary, alignItems: "center", justifyContent: "center"}}>
-                            <AppText style={{fontSize: 10, lineHeight: 13, color: theme.onPrimary}}>{unreadByFolder[key!] > 99 ? "99+" : unreadByFolder[key!]}</AppText>
-                          </View> : null}
-                        </Pressable>
-                      ))}
-                    </View>
-                  </ScrollView>
-                </FolderEdgeMask>
+              <View style={[styles.filters, searchOpen && styles.hidden]}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                  testID="messages-folder-scroll" style={[styles.folderViewport, folderMask]} contentContainerStyle={styles.folderTabs}
+                  fadingEdgeLength={Platform.OS === "android" ? { start: folderFade.left ? 22 : 0, end: folderFade.right ? 22 : 0 } : undefined}
+                  scrollEventThrottle={32}
+                  onLayout={event => updateFolderFade({ width: event.nativeEvent.layout.width })}
+                  onContentSizeChange={width => updateFolderFade({ content: width })}
+                  onScroll={event => updateFolderFade({ offset: event.nativeEvent.contentOffset.x })}
+                  keyboardShouldPersistTaps="handled">
+                  <Animated.View testID="messages-folder-indicator" pointerEvents="none" style={{position:"absolute",left:0,top:0,borderRadius:14,backgroundColor:theme.primarySoft,
+                    width:folderIndicator.width,height:folderIndicator.height,opacity:folderBounds[filter]?1:0,
+                    transform:[{translateX:folderIndicator.x},{translateY:folderIndicator.y}]}} />
+                  {[
+                    ["all", c.all],
+                    ["direct", c.direct],
+                    ...(user.role === "user" ? [["support", c.support]] : []),
+                    ["group", c.groups],
+                    ["channel", c.channels],
+                    ["requests", c.requests],
+                  ].map(([key, label]) => (
+                    <Pressable
+                      key={key}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: filter === key }}
+                      onPress={() => setFilter(key!)}
+                      onLayout={({nativeEvent:{layout}}) => setFolderBounds(current => {
+                        const old=current[key!];
+                        if(old && old.x===layout.x && old.y===layout.y && old.width===layout.width && old.height===layout.height)return current;
+                        return {...current,[key!]:{x:layout.x,y:layout.y,width:layout.width,height:layout.height}};
+                      })}
+                      style={[
+                        styles.filter,
+                      ]}
+                    >
+                      <AppText
+                        variant="caption"
+                        style={{fontSize:12}}
+                        color={String(
+                          filter === key ? theme.primary : theme.textMuted,
+                        )}
+                      >
+                        {label}
+                      </AppText>
+                      {unreadByFolder[key!] > 0 ? <View accessibilityLabel={`${c.unreadMessages}: ${unreadByFolder[key!]}`} style={{minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, marginLeft: 4, backgroundColor: theme.primary, alignItems: "center", justifyContent: "center"}}>
+                        <AppText style={{fontSize: 10, lineHeight: 13, color: theme.onPrimary}}>{unreadByFolder[key!] > 99 ? "99+" : unreadByFolder[key!]}</AppText>
+                      </View> : null}
+                    </Pressable>
+                  ))}
+                </ScrollView>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={c.search}
-                  onPress={() => {
-                    setSearchMounted(true);
-                    setSearchOpen(true);
-                  }}
-                  style={[styles.icon, { flexShrink: 0 }]}
+                  testID="messages-search-button"
+                  onPress={() => setSearchOpen(true)}
+                  style={[styles.icon, styles.searchButton]}
                 >
                   <Ionicons
                     name="search-outline"
@@ -623,67 +631,55 @@ export function MessagesScreen() {
                     color={String(theme.primary)}
                   />
                 </Pressable>
-              </Animated.View>
-              <View
+              </View>
+              <Animated.View
                 ref={searchBox}
                 nativeID="chat-list-search"
                 pointerEvents={searchOpen ? "auto" : "none"}
-                accessibilityElementsHidden={!searchOpen}
-                importantForAccessibility={searchOpen ? "auto" : "no-hide-descendants"}
                 style={{
                   position: "absolute",
                   right: 16,
-                  top: 12,
-                  width: Math.max(36, searchWidth),
+                  top: 4,
                   height: 44,
                   borderRadius: 16,
                   overflow: "hidden",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: theme.surfaceRaised,
+                  opacity: searchMotion,
+                  width: searchMotion.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [36, Math.max(36, searchWidth)],
+                  }),
                 }}
               >
-                <Animated.View
-                  style={{
-                    flex: 1,
-                    borderRadius: 16,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    backgroundColor: theme.surfaceRaised,
-                    opacity: searchMotion,
-                    transform: [{
-                      translateX: searchMotion.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [Math.max(0, searchWidth - 36), 0],
-                      }),
-                    }],
-                  }}
-                >
-                  {searchMounted ? (
-                    <>
-                      <TextInput
-                        accessibilityLabel={c.search}
-                        autoFocus={searchOpen}
-                        value={search}
-                        onChangeText={setSearch}
-                        placeholderTextColor={theme.textMuted}
-                        style={{
-                          paddingLeft: 14,
-                          flex: 1,
-                          minWidth: 0,
-                          height: 44,
-                          color: theme.text,
-                          fontSize: 14,
-                        }}
+                {searchOpen ? (
+                  <>
+                    <TextInput
+                      accessibilityLabel={c.search}
+                      autoFocus
+                      value={search}
+                      onChangeText={setSearch}
+                      placeholderTextColor={theme.textMuted}
+                      style={{
+                        paddingLeft: 14,
+                        flex: 1,
+                        minWidth: 0,
+                        height: 44,
+                        color: theme.text,
+                        fontSize: 14,
+                      }}
+                    />
+                    <View style={styles.icon}>
+                      <Ionicons
+                        name="search-outline"
+                        size={22}
+                        color={String(theme.primary)}
                       />
-                      <View style={styles.icon}>
-                        <Ionicons
-                          name="search-outline"
-                          size={22}
-                          color={String(theme.primary)}
-                        />
-                      </View>
-                    </>
-                  ) : null}
-                </Animated.View>
-              </View>
+                    </View>
+                  </>
+                ) : null}
+              </Animated.View>
             </View>
             {query.isPending ? (
               <ActivityIndicator
@@ -700,43 +696,32 @@ export function MessagesScreen() {
                 }}
               />
             ) : null}
-            <Animated.View
-              {...(Platform.OS !== "web" ? folderSwipe.panHandlers : {})}
-              {...wheelProps}
-              style={{flex:1,minHeight:0,opacity:folderMotion,transform:[{translateX:folderMotion.interpolate({inputRange:[0,1],outputRange:[14,0]})}]}}>
+            <Animated.View {...(Platform.OS !== "web" ? folderSwipe.panHandlers : {})} {...wheelProps} style={{flex:1,minHeight:0,opacity:folderMotion,transform:[{translateX:folderMotion.interpolate({inputRange:[0,1],outputRange:[14,0]})}]}}>
             {filter === "requests" && !searchOpen ? <View style={{flex:1, paddingHorizontal:16}}>
               {requestsQuery.isPending ? <ActivityIndicator color={String(theme.primary)} /> : null}
               {requestsQuery.isError ? <ChatAction title={c.retry} onPress={()=>void requestsQuery.refetch()} /> : null}
               {error ? <AppText accessibilityRole="alert" color={String(theme.danger)}>{error}</AppText> : null}
               {requestsQuery.data?.requests.length === 0 ? <AppText muted style={{padding:24,textAlign:"center"}}>{c.noRequests}</AppText> : null}
-              <FlatList showsVerticalScrollIndicator={false} data={requestsQuery.data?.requests ?? []} keyExtractor={person=>person.id}
-                onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
-                scrollEventThrottle={reportNavigationScroll ? 48 : undefined}
-                renderItem={({item:person})=><MotionEntrance style={{paddingVertical:12,gap:10}}>
+              <FlatList showsVerticalScrollIndicator={false} data={requestsQuery.data?.requests ?? []} keyExtractor={person=>person.id} renderItem={({item:person})=><MotionEntrance style={{paddingVertical:12,gap:10}}>
                 <Pressable onPress={()=>profile(person.id)} style={{flexDirection:"row",alignItems:"center",gap:12}}><Avatar userId={person.id} name={person.name} avatarUrl={person.avatarUrl} size={46}/><View style={{flex:1}}><AppText variant="label">{person.name}</AppText>{person.username ? <AppText muted>@{person.username}</AppText>:null}</View></Pressable>
                 <View style={{flexDirection:"row",gap:12}}><ChatAction title={c.acceptFriend} icon="checkmark" disabled={Boolean(requestBusy)} onPress={()=>void answerRequest(person.id,true)}/><ChatAction title={c.declineFriend} icon="close" disabled={Boolean(requestBusy)} onPress={()=>void answerRequest(person.id,false)}/></View>
               </MotionEntrance>} />
             </View> : null}
             <FlatList
-              onScroll={reportNavigationScroll ? event => reportNavigationScroll(event.nativeEvent.contentOffset.y) : undefined}
-              scrollEventThrottle={reportNavigationScroll ? 48 : undefined}
-              style={
-                filter === "requests" && !searchOpen ? {display:"none"} : Platform.OS === "web"
-                  ? ({
-                      maskImage:
-                        "linear-gradient(to bottom, transparent 0px, black 24px)",
-                      WebkitMaskImage:
-                        "linear-gradient(to bottom, transparent 0px, black 24px)",
-                    } as ViewStyle)
-                  : undefined
-              }
+              style={[
+                filter === "requests" && !searchOpen ? styles.hidden : undefined,
+                Platform.OS === "web" && fadeListStart
+                  ? { maskImage: "linear-gradient(to bottom, transparent, black 18px)" } as ViewStyle
+                  : undefined,
+              ]}
+              fadingEdgeLength={Platform.OS === "android" ? { start: fadeListStart ? 18 : 0, end: 0 } : undefined}
+              onScroll={handleChatListScroll}
+              scrollEventThrottle={32}
               showsVerticalScrollIndicator={false}
-              fadingEdgeLength={Platform.OS === "android" ? { start: 24, end: 0 } : undefined}
               initialNumToRender={6} maxToRenderPerBatch={5} windowSize={7}
-              data={filter === "requests" && !searchOpen ? [] : shown}
+              data={filter === "requests" && !searchOpen ? [] : orderedRooms}
               keyExtractor={(room) => room.id}
               contentContainerStyle={{
-                paddingTop: 12,
                 paddingBottom:
                   !isDesktop && !chatOpen ? 128 + insets.bottom : 15,
               }}
@@ -753,7 +738,7 @@ export function MessagesScreen() {
                     },
                   ]}
                 >
-                  {room.isOfficial ?? Boolean(room.systemKey || (room.kind === "support" && room.isOwner !== true)) ? (
+                  {officialRoom(room) ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={roomTitle(room)}
@@ -803,6 +788,9 @@ export function MessagesScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={roomTitle(room)}
                     onPress={() => open(room.id)}
+                    onLongPress={() => setRoomMenu(room)}
+                    accessibilityActions={[{ name: "longpress", label: actionCopy.mark }]}
+                    onAccessibilityAction={() => setRoomMenu(room)}
                     style={{ flex: 1, gap: 6 }}
                   >
                     <View
@@ -812,23 +800,16 @@ export function MessagesScreen() {
                         alignItems: "center",
                       }}
                     >
-                      <AppText
-                        variant="label"
-                        numberOfLines={1}
-                        style={{ flex: 1 }}
-                      >
-                        {roomTitle(room)}
-                      </AppText>
-                      {room.isOfficial ?? Boolean(room.systemKey || (room.kind === "support" && room.isOwner !== true)) ? (
-                        <OfficialBadge />
-                      ) : null}
-                      {room.pinned ? (
-                        <Ionicons
-                          name="pin"
-                          size={12}
-                          color={String(theme.textMuted)}
-                        />
-                      ) : null}
+                      <View style={styles.chatTitle}>
+                        <AppText
+                          variant="label"
+                          numberOfLines={1}
+                          style={{ flexShrink: 1, minWidth: 0 }}
+                        >
+                          {roomTitle(room)}
+                        </AppText>
+                      </View>
+                      {isMarked(room) ? <ChatStar size={16} /> : null}
                       <AppText variant="caption" muted>
                         {room.lastSeq
                           ? new Date(room.lastMessageAt).toLocaleTimeString(
@@ -956,22 +937,12 @@ export function MessagesScreen() {
           </View>
         ) : null}
         {visibleRoom ? (
-          <ConversationContainer
-            key={visibleRoom.id}
-            testID="chat-exit-transition"
-            pointerEvents={selected ? "auto" : "none"}
-            style={[
-              { flex: 1, minWidth: 0 },
-              Platform.OS !== "web" && !isDesktop && StyleSheet.absoluteFill,
-              desktopChatMotion && {
-                opacity: exitMotion,
-                transform: [{ translateX: exitMotion.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
-              },
-            ]}
-            {...(Platform.OS !== "web" && !reducedMotion ? { entering: nativeChatEntrance, exiting: nativeChatExit } : {})}
-          >
+          <Animated.View key={visibleRoom.id} testID="chat-exit-transition" pointerEvents={selected ? "auto" : "none"} style={[{ flex: 1, minWidth: 0 }, desktopChatMotion && {
+            opacity: exitMotion,
+            transform: [{ translateX: exitMotion.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
+          }]}>
           <ChatTransition testID="chat-conversation-transition" style={{ flex: 1, minWidth: 0 }}>
-            <DeferredConversationPane
+            <Suspense fallback={<ActivityIndicator color={String(theme.primary)} style={{ flex: 1 }} />}><ConversationPane
               room={{ ...visibleRoom, title: roomTitle(visibleRoom) }}
               token={token}
               initialSearch={selected ? params.messageSearch ?? "" : leavingChat?.search ?? ""}
@@ -980,9 +951,9 @@ export function MessagesScreen() {
               onBack={closeConversation}
               onProfile={profile}
               onInfo={() => setInfo(true)}
-            />
+            /></Suspense>
           </ChatTransition>
-          </ConversationContainer>
+          </Animated.View>
         ) : chatOpen ? (
           <View testID="chat-opening-state" style={[styles.empty, { flex: 1 }]}>
             <ChatAction title={c.close} icon="arrow-back" onPress={closeConversation} />
@@ -1024,6 +995,15 @@ export function MessagesScreen() {
         </Pressable>
       ) : null}
       {invitingFriends && token ? <InviteFriendsSheet token={token} onClose={()=>setInvitingFriends(false)}/> : null}
+      {roomMenu && confirmDelete ? <ChatDeleteConfirm room={roomMenu} token={token}
+        onClose={() => setConfirmDelete(false)} onDeleted={() => {
+          setConfirmDelete(false);
+          setRoomMenu(null);
+        }} /> : roomMenu ? <ChatSheet title={roomTitle(roomMenu)} onClose={() => setRoomMenu(null)}>
+        <ChatAction title={isMarked(roomMenu) ? actionCopy.unmark : actionCopy.mark}
+          disabled={savedPreferences?.key !== storageKey} onPress={() => void updateRoomPreference(roomMenu, { marked: !isMarked(roomMenu) })} />
+        {canDeleteChat(roomMenu) ? <ChatAction title={deleteCopy.title} danger onPress={() => setConfirmDelete(true)} /> : null}
+      </ChatSheet> : null}
       {!user.username && !nicknameDismissed ? <ChatSheet title={c.chooseUsername} onClose={() => setNicknameDismissed(true)}>
           <TextInput accessibilityLabel={c.username} autoCapitalize="none" autoCorrect={false} value={nickname} onChangeText={setNickname} placeholder="@username" style={[styles.input,{color:theme.text,borderColor:theme.border}]} />
           {nicknameError ? <AppText color={String(theme.danger)}>{nicknameError}</AppText> : null}
@@ -1147,38 +1127,9 @@ export function MessagesScreen() {
           onLeave={() => router.setParams({ chat: "" })}
         />
       ) : null}
-      <ProfileDrawer
-        visible={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        onSettings={() => router.push("/settings")}
-        onInvite={() => router.push("/invite")}
-      />
     </AppFrame>
   );
 }
-function FolderEdgeMask({ children, left, right }: PropsWithChildren<{ left: boolean; right: boolean }>) {
-  if (Platform.OS === "web") {
-    const maskImage = `linear-gradient(to right, ${left ? "transparent" : "#000"} 0, #000 16px, #000 calc(100% - 16px), ${right ? "transparent" : "#000"} 100%)`;
-    return <View style={[styles.folderViewport, { maskImage, WebkitMaskImage: maskImage } as ViewStyle]}>{children}</View>;
-  }
-  const opaque = "#000000";
-  return (
-    <MaskedView
-      style={styles.folderViewport}
-      androidRenderingMode="software"
-      maskElement={
-        <View style={styles.folderMask}>
-          {left ? <LinearGradient colors={["transparent", opaque]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.folderFade} /> : null}
-          <View style={styles.folderMaskCenter} />
-          {right ? <LinearGradient colors={[opaque, "transparent"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.folderFade} /> : null}
-        </View>
-      }
-    >
-      {children}
-    </MaskedView>
-  );
-}
-
 const styles = StyleSheet.create({
   shell: { flex: 1, minHeight: 0, overflow: "hidden" },
   desktop: { flexDirection: "row", borderWidth: 1, borderRadius: 26 },
@@ -1190,7 +1141,6 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 12,
   },
-  avatar: { marginRight: 2 },
   icon: {
     width: 36,
     minHeight: 44,
@@ -1205,14 +1155,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  filters: { flexDirection: "row", gap: 4, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 4 },
-  folderViewport: { flex: 1, minWidth: 0, height: 44 },
-  folderMask: { flex: 1, flexDirection: "row" },
-  folderMaskCenter: { flex: 1, backgroundColor: "#000000" },
-  folderFade: { width: 16 },
-  folderStrip: { alignItems: "center" },
-  folderItems: { flexDirection: "row", gap: 2, alignItems: "center" },
-  filter: { flexDirection: "row", alignItems: "center", paddingVertical: 8, paddingHorizontal: 6, borderRadius: 14 },
+  listToolbar: { minHeight: 52, flexShrink: 0 },
+  filters: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, paddingVertical: 4 },
+  hidden: { display: "none" },
+  folderViewport: { flex: 1, minWidth: 0 },
+  folderTabs: { flexDirection: "row", alignItems: "center", gap: 2 },
+  searchButton: { flexShrink: 0 },
+  filter: { flexDirection: "row", alignItems: "center", flexShrink: 0, paddingVertical: 8, paddingHorizontal: 6, borderRadius: 14 },
+  chatTitle: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
   chatRow: {
     flexDirection: "row",
     gap: 12,

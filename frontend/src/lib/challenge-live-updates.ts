@@ -2,7 +2,7 @@ import { API_URL, refreshAccessToken } from "@/lib/api";
 import { telegramChallengeInitData } from "./telegram-context";
 import type { TodayChallenges, PendingContestReward } from "@/types";
 import { AppState, Platform } from "react-native";
-export type LiveState = { chatRead?: import("./chat-notification-sync").ChatReadReceipt; chatSync?: boolean; chatTyping?: { conversationId: string; expiresAt: number }; chat?: { conversationId: string }; raffle?: import("./raffle").RaffleState; today?: TodayChallenges; reward?: PendingContestReward | null };
+export type LiveState = { connected?: boolean; chatRead?: import("./chat-notification-sync").ChatReadReceipt; chatSync?: boolean; chatTyping?: { conversationId: string; expiresAt: number }; chat?: { conversationId: string }; raffle?: import("./raffle").RaffleState; today?: TodayChallenges; reward?: PendingContestReward | null };
 
 type Connection = {
   watchChatId?: string | null;
@@ -77,7 +77,7 @@ function connect(token: string, connection: Connection): void {
       connection.authenticated = true;
       sendPresence(connection);
       connection.retryAttempt = 0;
-      notify(connection, { chatSync: true });
+      notify(connection, { chatSync: true, connected: true });
       for (const pending of connection.pending.values()) {
         if (!pending.sent) { pending.sent = true; socket.send(pending.message); }
       }
@@ -101,8 +101,10 @@ function connect(token: string, connection: Connection): void {
   };
   socket.onerror = () => socket.close();
   socket.onclose = (event) => {
-    if (connection.socket === socket) connection.socket = null;
+    if (connection.socket && connection.socket !== socket) return;
+    connection.socket = null;
     connection.authenticated = false;
+    notify(connection, { connected: false });
     for (const [id, pending] of connection.pending) {
       clearTimeout(pending.timer);
       pending.reject(Object.assign(new Error("Соединение прервано. Проверьте результат перед повтором."), { status: event.code === 4401 ? 401 : 0 }));
@@ -111,6 +113,10 @@ function connect(token: string, connection: Connection): void {
     if (event.code !== 4401) scheduleReconnect(token, connection);
     else if (connection.listeners.size) void refreshAccessToken(token).catch(() => scheduleReconnect(token,connection));
   };
+}
+
+export function liveUpdatesConnected(token: string | null | undefined) {
+  return Boolean(token && connections.get(token)?.authenticated);
 }
 
 /** Maintain a single authenticated live-update socket across mounted screens. */

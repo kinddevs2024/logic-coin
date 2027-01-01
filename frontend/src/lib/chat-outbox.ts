@@ -14,6 +14,7 @@ export function useChatOutbox(
   accountId: string,
   conversationId: string,
   onSent: () => Promise<unknown>,
+  onRejected: (message: string) => void,
 ) {
   const key = `chat-outbox-v1:${accountId}:${conversationId}`;
   const [items, setItems] = useState<OutgoingChatMessage[]>([]);
@@ -22,10 +23,10 @@ export function useChatOutbox(
     working = useRef(false),
     loaded = useRef(false),
     alive = useRef(true),
-    callback = useRef(onSent);
+    callbacks = useRef({ onSent, onRejected });
   useEffect(() => {
-    callback.current = onSent;
-  }, [onSent]);
+    callbacks.current = { onSent, onRejected };
+  }, [onSent, onRejected]);
   const persist = useCallback(
     async (next: OutgoingChatMessage[]) => {
       queue.current = next;
@@ -40,17 +41,20 @@ export function useChatOutbox(
     try {
       while (queue.current.length && alive.current) {
         const item = queue.current[0]!;
-        await chatApi.send(token, conversationId, {
+        const result = await chatApi.send(token, conversationId, {
           clientId: item.clientId, text: item.text, attachmentIds: item.attachmentIds, replyTo: item.replyTo,
         });
         if (!alive.current) return;
-        // Keep the local bubble visible until the server history has caught up.
-        await callback.current();
+        if (result.status !== "rejected") {
+          // Keep the local bubble visible until the server history has caught up.
+          await callbacks.current.onSent();
+        }
         if (!alive.current) return;
         await persist(
           queue.current.filter((entry) => entry.clientId !== item.clientId),
         );
         setFailed(false);
+        if (result.status === "rejected") callbacks.current.onRejected(result.message);
       }
     } catch {
       if (alive.current) setFailed(true);

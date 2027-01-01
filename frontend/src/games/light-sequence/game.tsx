@@ -1,14 +1,16 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useCallback, useEffect, useId, useReducer, useRef, useState } from "react";
 import {
   Animated, AppState, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
-  type ImageStyle, type ViewStyle,
+  type ImageSourcePropType, type ImageStyle, type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from "react-native-svg";
 import { usePauseClock } from "@/games/pause-clock";
+import { useGameProgressStore } from "@/games/progress-store";
 import { gameCoinReward } from "@/games/rewards";
 import { useGameSession } from "@/games/session-context";
 import { useTranslation } from "@/hooks/use-translation";
@@ -16,35 +18,41 @@ import {
   createLightSequence, judgeLightSequenceInput, lightSequenceResponseMs, lightSequenceScore, LIGHT_SEQUENCE_CHALLENGE_ERRORS,
   LIGHT_SEQUENCE_START_LENGTH, type LightSequencePad
 } from "./round";
+import { LIGHT_SEQUENCE_THEMES, lightSequenceThemeId } from "./themes";
 
 const messages = {
   ru: {
     challenge: "Челлендж", practice: "Обычная игра", back: "Назад",
     round: "Раунд", signals: "Сигналы", errors: "Ошибки", best: "Рекорд", start: "Начать игру", time: "Время", seconds: "с", timeout: "Время вышло",
-    watch: "Запомни порядок", input: "Твоя очередь", correct: "Верно!",
+    ready: "Приготовься", watch: "Запомни порядок", input: "Твоя очередь", firstTap: "Нажми кнопку под пальцем", correct: "Верно!",
     mistake: "Не та кнопка", done: "Челлендж завершён",
     pads: ["Круг", "Треугольник", "Квадрат", "Ромб"],
+    countdown: "До старта",
+    seasonalPads: { christmas: ["Ёлка", "Леденец", "Подарок", "Снежинка"], romantic: ["Сердце", "Тюльпан", "Фиалка", "Цветущая ветвь"] },
   },
   uz: {
     challenge: "Sinov", practice: "Oddiy o‘yin", back: "Orqaga",
     round: "Bosqich", signals: "Signallar", errors: "Xatolar", best: "Rekord", start: "O‘yinni boshlash", time: "Vaqt", seconds: "s", timeout: "Vaqt tugadi",
-    watch: "Tartibni eslab qoling", input: "Navbat sizda", correct: "To‘g‘ri!",
+    ready: "Tayyorlaning", watch: "Tartibni eslab qoling", input: "Navbat sizda", firstTap: "Barmoq ko‘rsatgan tugmani bosing", correct: "To‘g‘ri!",
     mistake: "Noto‘g‘ri tugma", done: "Sinov yakunlandi",
     pads: ["Doira", "Uchburchak", "Kvadrat", "Romb"],
+    countdown: "Boshlanishiga",
+    seasonalPads: { christmas: ["Archa", "Qand", "Sovg‘a", "Qor parchasi"], romantic: ["Yurak", "Lola", "Binafsha", "Gulli shox"] },
   },
   en: {
     challenge: "Challenge", practice: "Practice", back: "Back",
     round: "Round", signals: "Signals", errors: "Mistakes", best: "Best round", start: "Start game", time: "Time", seconds: "s", timeout: "Time’s up",
-    watch: "Memorize the order", input: "Your turn", correct: "Correct!",
+    ready: "Get ready", watch: "Memorize the order", input: "Your turn", firstTap: "Tap the button the finger points to", correct: "Correct!",
     mistake: "Wrong pad", done: "Challenge complete",
     pads: ["Circle", "Triangle", "Square", "Diamond"],
+    countdown: "Starting in",
+    seasonalPads: { christmas: ["Christmas tree", "Candy cane", "Gift", "Snowflake"], romantic: ["Heart", "Tulip", "Violet", "Blossoms"] },
   },
 };
 
-const boardArt = require("../../../assets/light-sequence/board.webp");
-const illuminatedArt = require("../../../assets/light-sequence/lit-board.webp");
 const clockArt = require("../../../assets/light-sequence/console-clock.webp");
 const PAD_LIGHT_MS = 460;
+const COUNTDOWN_MS = 3000;
 
 function padArea(left: number, top: number, width: number, height: number) {
   const bounds: ViewStyle = {
@@ -65,7 +73,7 @@ const padAreas = [
   padArea(58.8, 57.4, 32.4, 33.2),
 ];
 
-type Phase = "intro" | "ready" | "glow" | "gap" | "input" | "correct" | "mistake" | "done";
+type Phase = "intro" | "countdown" | "ready" | "glow" | "gap" | "input" | "correct" | "mistake" | "done";
 type Round = {
   phase: Phase;
   pattern: readonly LightSequencePad[];
@@ -91,10 +99,10 @@ function advanceRound(round: Round, action: RoundAction): Round {
     case "show":
       return {
         ...(action.reset ? initialRound : round),
-        phase: "ready", pattern: action.pattern, position: 0, step: 0, lastPad: null,
+        phase: action.reset ? "countdown" : "ready", pattern: action.pattern, position: 0, step: 0, lastPad: null,
       };
     case "next-signal":
-      if (round.phase !== "ready" && round.phase !== "gap") return round;
+      if (round.phase !== "countdown" && round.phase !== "ready" && round.phase !== "gap") return round;
       return { ...round, phase: round.step < round.pattern.length ? "glow" : "input" };
     case "end-signal":
       if (round.phase !== "glow") return round;
@@ -206,6 +214,9 @@ export function LightSequenceGame({
   const { language } = useTranslation();
   const copy = messages[language];
   const session = useGameSession();
+  const themeId = useGameProgressStore(state => lightSequenceThemeId(state.games["light-sequence"]?.selectedCosmetic));
+  const theme = LIGHT_SEQUENCE_THEMES[themeId];
+  const padLabels = themeId === "classic" ? copy.pads : copy.seasonalPads[themeId];
   const { height, width } = useWindowDimensions();
   const compact = height < 740 || width < 355;
   const [round, dispatch] = useReducer(advanceRound, initialRound);
@@ -215,6 +226,8 @@ export function LightSequenceGame({
   const suspended = paused || backgrounded;
   const startedAt = useRef(0);
   const reportedResult = useRef<Round | null>(null);
+  const countdownRemaining = useRef(COUNTDOWN_MS);
+  const [countdown, setCountdown] = useState(COUNTDOWN_MS);
   const remainingMs = useRef<number | null>(null);
   const inputDeadline = useRef(0);
   const [clock, setClock] = useState<{ pattern: Round["pattern"]; mistakes: number; leftMs: number } | null>(null);
@@ -238,9 +251,32 @@ export function LightSequenceGame({
   const begin = () => {
     if (suspended) return;
     session?.onStart();
-    startedAt.current = Date.now();
     dispatch({ type: "show", pattern: createLightSequence(), reset: true });
   };
+
+  useEffect(() => {
+    if (round.phase !== "countdown" || suspended) return;
+    const deadline = performance.now() + countdownRemaining.current;
+    const tick = () => {
+      const left = Math.max(0, deadline - performance.now());
+      setCountdown(left);
+    };
+    tick();
+    const interval = setInterval(tick, 100);
+    let finished = false;
+    const timeout = setTimeout(() => {
+      finished = true;
+      countdownRemaining.current = COUNTDOWN_MS;
+      setCountdown(COUNTDOWN_MS);
+      startedAt.current = Date.now();
+      dispatch({ type: "next-signal" });
+    }, countdownRemaining.current);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+      if (!finished) countdownRemaining.current = Math.max(0, deadline - performance.now());
+    };
+  }, [round.phase, suspended]);
 
   useEffect(() => {
     if (suspended) return;
@@ -262,7 +298,6 @@ export function LightSequenceGame({
         break;
       case "mistake":
         run = () => {
-          if (!challengeMode) startedAt.current = Date.now();
           dispatch({
             type: "show",
             pattern: challengeMode ? round.pattern : createLightSequence(),
@@ -341,24 +376,27 @@ export function LightSequenceGame({
     return () => window.removeEventListener("keydown", keyboard);
   }, [pick]);
 
+  const gettingReady = round.phase === "countdown";
   const watching = round.phase === "ready" || round.phase === "glow" || round.phase === "gap";
+  const mayPick = !suspended && round.phase === "input";
+  const hintPad = mayPick && round.completed === 0 && round.position === 0 ? round.pattern[0] : undefined;
   const mistake = round.phase === "mistake" || round.phase === "done";
   const timedOut = mistake && round.lastPad === null;
-  const status = watching ? copy.watch
-    : round.phase === "input" ? copy.input
+  const status = gettingReady ? copy.ready
+    : watching ? copy.watch
+    : round.phase === "input" ? (hintPad === undefined ? copy.input : copy.firstTap)
     : round.phase === "correct" ? copy.correct
     : round.phase === "mistake" ? (timedOut ? copy.timeout : copy.mistake)
     : round.phase === "done" ? copy.done : null;
 
   const currentRound = round.completed + (round.phase === "correct" ? 0 : 1);
-  const mayPick = !suspended && round.phase === "input";
   const currentClock = round.phase === "input" && clock?.pattern === round.pattern && clock.mistakes === round.mistakes;
-  const clockMs = timedOut ? 0 : currentClock ? clock.leftMs : responseMs;
-  const clockColor = timedOut || (mayPick && clockMs <= 2000) ? "#FFB875" : phosphor;
+  const clockMs = gettingReady ? countdown : timedOut ? 0 : currentClock ? clock.leftMs : responseMs;
+  const clockColor = gettingReady || timedOut || (mayPick && clockMs <= 2000) ? "#FFB875" : theme.accent;
   const earnedCoins = gameCoinReward(lightSequenceScore(round.completed), false, "light-sequence");
 
   return (
-    <LinearGradient colors={["#373E42", "#23282B", "#111517"]} locations={[0, 0.48, 1]} style={styles.root}>
+    <LinearGradient colors={theme.backdrop} locations={[0, 0.48, 1]} style={styles.root}>
       <SafeAreaView style={styles.root}>
         <ScrollView contentContainerStyle={[styles.content, compact && styles.compact]} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
@@ -373,7 +411,7 @@ export function LightSequenceGame({
           </View>
 
           <View style={[styles.deck, compact && styles.compactDeck]}>
-            <Squircle testID="light-sequence-panel-shape" corner={compact ? 25 : 32} fill={brushedMetal} stroke="#7F878A" seam="#202427" />
+            <Squircle testID="light-sequence-panel-shape" corner={compact ? 25 : 32} fill={theme.panel} stroke="#FFFFFF38" seam="#101415" />
             <View style={styles.metrics}>
               <Metric label={copy.round} value={currentRound} icon="layers-outline" />
               <Metric label={copy.signals} value={count} icon="flash-outline" />
@@ -383,11 +421,11 @@ export function LightSequenceGame({
               </> : <Metric label={copy.best} value={Math.max(bestRounds, round.completed)} icon="trophy-outline" />}
             </View>
 
-            <ConsoleClock label={copy.time} unit={copy.seconds} ms={clockMs} totalMs={responseMs} color={clockColor} />
+            <ConsoleClock label={gettingReady ? copy.countdown : copy.time} unit={copy.seconds} ms={clockMs} totalMs={gettingReady ? COUNTDOWN_MS : responseMs} color={clockColor} />
 
             {status ? (
               <View style={styles.statusLine}>
-                <View style={[styles.statusDot, { backgroundColor: mistake ? "#FF997F" : watching ? "#FFC370" : phosphor }]} />
+                <View style={[styles.statusDot, { backgroundColor: mistake ? "#FF997F" : gettingReady || watching ? "#FFC370" : phosphor }]} />
                 <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
                 {round.phase === "input" ? <Text style={styles.position}>{round.position} / {count}</Text> : null}
               </View>
@@ -397,7 +435,7 @@ export function LightSequenceGame({
               <Squircle testID="light-sequence-socket-shape" corner={24} fill={boardRim} stroke="#5B6266" seam="#0F1113" />
               <View testID="light-sequence-board" style={styles.board}>
                 <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                  <Image source={boardArt} testID="light-sequence-board-image" resizeMode="stretch" style={styles.boardPhoto} fadeDuration={0} />
+                  <Image source={theme.board} testID="light-sequence-board-image" resizeMode="stretch" style={styles.boardPhoto} fadeDuration={0} />
                 </View>
                 {padAreas.map((area, index) => {
                   const lit = !suspended && round.phase === "glow" && round.pattern[round.step] === index;
@@ -406,19 +444,41 @@ export function LightSequenceGame({
                     <Pressable
                       key={index}
                       accessibilityRole="button"
-                      accessibilityLabel={`${index + 1}. ${copy.pads[index]}`}
+                      accessibilityLabel={`${index + 1}. ${padLabels[index]}`}
                       accessibilityState={{ disabled: !mayPick }}
                       disabled={!mayPick}
                       onPress={() => pick(index)}
                       testID={`light-sequence-pad-${index + 1}`}
                       style={[styles.pad, area.bounds]}
                     >
-                      {({ pressed }) => (
-                        <PadIllumination art={area.art} active={lit || tapped || (mayPick && pressed)} signal={lit} />
-                      )}
+                      {({ pressed }) => <>
+                        <View pointerEvents="none" style={[StyleSheet.absoluteFill, themeId === "classic" ? styles.dimClassicPhoto : styles.dimPhoto]} />
+                        <PadIllumination
+                          art={area.art}
+                          source={theme.litBoard}
+                          colors={theme.lights?.[index]}
+                          active={lit || tapped || (mayPick && pressed)}
+                          signal={lit}
+                        />
+                        {hintPad === index ? (
+                          <View testID="light-sequence-first-tap-hint" pointerEvents="none" style={[styles.firstTapHint, { backgroundColor: theme.accent }]}>
+                            <MaterialCommunityIcons name="gesture-tap" size={30} color="#163223" accessible={false} />
+                          </View>
+                        ) : null}
+                      </>}
                     </Pressable>
                   );
                 })}
+                {gettingReady ? (
+                  <View pointerEvents="none" testID="light-sequence-countdown" style={styles.countdownOverlay}>
+                    <View style={[styles.countdownBadge, { borderColor: theme.accent }]}>
+                      <Text style={styles.countdownLabel}>{copy.countdown}</Text>
+                      <Text accessibilityLiveRegion="polite" style={[styles.countdownNumber, { color: theme.accent }]}>
+                        {Math.max(1, Math.ceil(countdown / 1000))}
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
                 <Squircle testID="light-sequence-board-shape" corner={21} fill={boardRim} inverse />
               </View>
             </View>
@@ -437,7 +497,13 @@ export function LightSequenceGame({
   );
 }
 
-function PadIllumination({ art, active, signal }: { art: ImageStyle; active: boolean; signal: boolean }) {
+function PadIllumination({ art, source, colors, active, signal }: {
+  art: ImageStyle;
+  colors?: readonly [string, string, string];
+  source: ImageSourcePropType;
+  active: boolean;
+  signal: boolean;
+}) {
   const [brightness] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const fade = Animated.timing(brightness, {
@@ -452,15 +518,14 @@ function PadIllumination({ art, active, signal }: { art: ImageStyle; active: boo
   }, [active, brightness]);
 
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Animated.Image
-        source={illuminatedArt}
-        resizeMode="stretch"
-        fadeDuration={0}
-        testID={signal ? "light-sequence-active-pad" : undefined}
-        style={[styles.litPhoto, art, { opacity: brightness }]}
-      />
-    </View>
+    <Animated.View
+      pointerEvents="none"
+      testID={signal ? "light-sequence-active-pad" : undefined}
+      style={[StyleSheet.absoluteFill, { opacity: brightness }]}
+    >
+      <Image source={source} resizeMode="stretch" fadeDuration={0} style={[styles.litPhoto, art]} />
+      {colors ? <LinearGradient colors={colors} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} /> : null}
+    </Animated.View>
   );
 }
 
@@ -514,6 +579,10 @@ const styles = StyleSheet.create({
   boardSocket: { width: "100%", maxWidth: 474, alignSelf: "center", padding: 5 },
   board: { width: "100%", aspectRatio: 1 },
   boardPhoto: { width: "100%", height: "100%" },
+  countdownOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", backgroundColor: "#0A1015C4", borderRadius: 20 },
+  countdownBadge: { minWidth: 138, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, paddingVertical: 12, borderRadius: 22, borderWidth: 1, backgroundColor: "#101714" },
+  countdownLabel: { color: "#E2EBE5", fontSize: 13, fontWeight: "700" },
+  countdownNumber: { fontFamily: consoleFont, fontSize: 58, lineHeight: 65, fontWeight: "800", fontVariant: ["tabular-nums"] },
   clock: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 9, paddingVertical: 5 },
   clockArt: { width: 53, height: 53 },
   clockDisplay: { flex: 1, minWidth: 0, gap: 4, paddingRight: 3 },
@@ -522,6 +591,9 @@ const styles = StyleSheet.create({
   diodeLight: { flex: 1 },
   clockValue: { fontFamily: consoleFont, fontSize: 23, lineHeight: 25, fontWeight: "800", letterSpacing: 2, fontVariant: ["tabular-nums"], textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 8 },
   pad: { position: "absolute", borderRadius: 20, overflow: "hidden" },
+  dimPhoto: { backgroundColor: "#07090D54" },
+  dimClassicPhoto: { backgroundColor: "#07090D99" },
+  firstTapHint: { position: "absolute", right: "8%", bottom: "8%", width: 42, height: 42, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   litPhoto: { position: "absolute" },
   metrics: { flexDirection: "row", gap: 6 },
   metric: { minWidth: 0, flex: 1, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5, paddingVertical: 9 },

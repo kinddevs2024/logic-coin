@@ -18,7 +18,7 @@ import { useAppStore } from "@/store/app-store";
 
 export default function VerifyScreen() {
   const { copyContent } = useUiCopy();
-  const params = useLocalSearchParams<{ email?: string; next?: string; cooldown?: string; sends?: string }>();
+  const params = useLocalSearchParams<{ email?: string; next?: string; cooldown?: string; sends?: string; chooseAccount?: string }>();
   const email = params.email ?? "";
   const { t, language } = useTranslation();
   const theme = useAppTheme();
@@ -97,7 +97,10 @@ export default function VerifyScreen() {
           {copyContent(verify.error.message || t("auth.invalid"))}
         </AppText>
       ) : null}
-      {shouldRestart ? <AppButton onPress={() => router.replace({ pathname: "/login", params: { email, ...(params.next ? { next: params.next } : {}) } })}>
+      {shouldRestart ? <AppButton onPress={() => router.replace({ pathname: "/login", params: {
+        email, ...(params.next ? { next: params.next } : {}),
+        ...(params.chooseAccount === "1" ? { chooseAccount: "1" } : {}),
+      } })}>
         {({ ru: "Запросить новый код", uz: "Yangi kod so‘rash", en: "Request a new code" })[language]}
       </AppButton> : <AppButton
         onPress={() => verify.mutate()}

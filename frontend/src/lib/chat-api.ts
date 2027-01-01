@@ -50,7 +50,7 @@ export type WithdrawalSystemEvent = { kind: "withdrawal_approved"; recipientId: 
 export type RaffleWinnerSystemEvent = { kind: "raffle_winner"; recipientId: string; recipientName: string; raffleTitle: string; amountCents?: number; prizeText?: string };
 export type ChatCommentItem = {id:string;sender:ChatPerson;text:string;deleted:boolean;own:boolean;createdAt:string;reply:{id:string;sender:ChatPerson;text:string;deleted:boolean}|null};
 export type ChatItem = {
-  postId?: string;
+  postId?:string;
   clientId?: string;
   pending?: boolean;
   viewCount?: number;
@@ -92,6 +92,10 @@ const call = <T>(
     method,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+type SendChatResult =
+  | { status?: never; id: string; seq: number }
+  | { status: "rejected"; code: "community_links_restricted"; message: string };
+
 export const chatApi = {
   stats: (token:string,id:string) => call<{members:number;online?:number}>(token,`/${id}/stats`),
   comments:(token:string,id:string,messageId:string,before?:string)=>call<{items:ChatCommentItem[];before:string|null;total:number}>(token,`/${id}/messages/${messageId}/comments${before?`?before=${encodeURIComponent(before)}`:""}`),
@@ -154,7 +158,7 @@ export const chatApi = {
   viewers: (token:string,id:string,messageId:string) => call<{users:ChatPerson[]}>(token,`/${id}/messages/${messageId}/viewers`),
   vote: (token:string,id:string,messageId:string,option:number) => call<{ok:boolean}>(token,`/${id}/messages/${messageId}/vote`,"POST",{option}),
   messages: (token: string, id: string, before?: number, q?: string) =>
-    call<{ items: ChatItem[]; before: number | null; pinned?: {id: string; seq: number; text: string; hasAttachments: boolean}[] }>(
+    call<{ items: ChatItem[]; before: number | null; visibilityVersion?: string; pinned?: {id: string; seq: number; text: string; hasAttachments: boolean}[] }>(
       token,
       `/${id}/messages?${new URLSearchParams({ ...(before ? { before: String(before) } : {}), ...(q ? { q } : {}) })}`,
     ),
@@ -170,7 +174,7 @@ export const chatApi = {
       poll?: {question:string;options:string[]};
     },
   ) =>
-    call<{ id: string; seq: number }>(token, `/${id}/messages`, "POST", input),
+    call<SendChatResult>(token, `/${id}/messages`, "POST", input),
   change: (
     token: string,
     id: string,
@@ -182,6 +186,7 @@ export const chatApi = {
       report?: string;
     },
   ) => call<{ ok: boolean }>(token, `/messages/${id}`, "PATCH", action),
+  deleteForSelf: (token: string, id: string) => call<{ ok: boolean }>(token, `/${id}/history`, "DELETE"),
   member: (
     token: string,
     id: string,

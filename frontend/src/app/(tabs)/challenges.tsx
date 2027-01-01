@@ -1,14 +1,13 @@
+import {focusRef} from '@/components/petpal';
 import { ProfileButton } from "@/components/account-controls";
-import {Pet,useStep,stepTo} from '@/components/petpal';
+import {Pet, useStep, stepTo, tour, restore, owner} from '@/components/petpal';
 import {useIsFocused} from 'expo-router';
-import {useEffect,useRef} from 'react';
-import type {ScrollView} from 'react-native';
 import { isTelegramMiniApp } from "@/lib/telegram-context";
 import { useUiCopy } from "@/components/localized-native";
 
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
 import { ChallengeAppRequired } from "@/components/challenge-app-required";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -31,7 +30,14 @@ const copy = {
 } as const;
 
 export default function ChallengesScreen() {
-  if (Platform.OS === "web" && !isTelegramMiniApp()) return <AppFrame><ChallengeAppRequired /></AppFrame>;
+  const stage=useStep();
+  const active=useIsFocused();
+  useEffect(()=>{
+    if(!active)return;
+    if(!stage)restore();
+    if(stage===40){const timer=setTimeout(()=>{if((Platform.OS!=='web'||location.pathname==='/challenges')&&tour.getState().step===40)stepTo(4)},450);return()=>clearTimeout(timer)}
+  },[active,stage]);
+  if (Platform.OS === "web" && !isTelegramMiniApp() && ![3,4,5,40].includes(stage)) return <AppFrame wide desktopNavigationInset><View style={styles.header}><ProfileButton /></View><ChallengeAppRequired /></AppFrame>;
   return <AvailableChallengesScreen />;
 }
 
@@ -46,27 +52,16 @@ function AvailableChallengesScreen() {
   const c = copy[language];
   const wide = isTablet || isDesktop;
   const stage=useStep(), focused=useIsFocused();
-  const list=useRef<View>(null),gameRef=useRef<View>(null),scroll=useRef<ScrollView>(null);
-  const first=today?.games.find(g=>g.state.status!=='completed');
+  const first=today?.games?.[0];
   const goHome=()=>{stepTo(6);router.replace('/' as never)};
-  useEffect(()=>{
-    if(!focused)return;
-    if(stage===40){const t=setTimeout(()=>stepTo(4),550);return()=>clearTimeout(t)}
-    if(stage===3||stage===4){
-     const t=setTimeout(()=>{
-      const ref=stage===3?list:gameRef;
-      ref.current?.measureInWindow((_x,y)=>{if(y>180)scroll.current?.scrollTo({y:y-113,animated:false})});
-     },110);return()=>clearTimeout(t)
-    }
-  },[focused,stage,first?.key]);
-  function play(){
+  const play=()=>{
    if(!first)return goHome();
    stepTo(40,first.key);
-   router.push({pathname:'/play/[gameKey]',params:{gameKey:first.key,mode:'challenge'}} as never);
-  }
+   router.push({pathname:'/play/[gameKey]',params:{gameKey:first.key,mode:'tutorial'}} as never);
+  };
 
   return (
-    <AppFrame scrollRef={scroll} wide desktopNavigationInset contentStyle={styles.page} swipesDisabled={giftsOpen}>
+    <AppFrame wide desktopNavigationInset contentStyle={styles.page} swipesDisabled={giftsOpen}>
       <View style={styles.header}>
         <ProfileButton />
         <AppText variant="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.headerTitle}>{copyContent(c.title)}</AppText>
@@ -76,7 +71,7 @@ function AvailableChallengesScreen() {
           </View>
       </View>
 
-      <Animated.View entering={Platform.OS === "android" ? undefined : FadeIn.duration(350)}>
+      <Animated.View entering={FadeIn.duration(350)}>
         <ChallengeProgress today={today} />
       </Animated.View>
 
@@ -84,9 +79,9 @@ function AvailableChallengesScreen() {
       {isLoading ? (
         <View style={styles.loading}><ActivityIndicator color={String(theme.primary)} /><AppText muted>{copyContent(c.empty)}</AppText></View>
       ) : (
-        <View ref={list} collapsable={false} style={[styles.grid, wide && styles.gridWide]}>
+        <View collapsable={false} ref={focusRef("pet-games")} testID="pet-games" style={[styles.grid, wide && styles.gridWide,stage===3&&!wide&&{marginBottom:235}]}>
           {(today?.games ?? []).map((game, index) => (
-            <View ref={game.key===first?.key?gameRef:undefined} collapsable={false} key={game.key} style={[styles.cell, wide && styles.cellWide]}>
+            <View collapsable={false} ref={index===0?focusRef("pet-first"):undefined} testID={index===0?"pet-first":undefined} key={game.key} style={[styles.cell, wide && styles.cellWide]}>
               <ChallengeCard
                 game={game}
                 state={game.state}
@@ -100,15 +95,16 @@ function AvailableChallengesScreen() {
       )}
 
       {!isLoading && !today?.games.length ? (
-        <View style={styles.emptyBlock}>
+        <View collapsable={false} ref={focusRef("pet-empty")} testID="pet-empty" style={styles.emptyBlock}>
           <Pressable onPress={() => void refresh()} style={[styles.refresh, { backgroundColor: theme.primary }]}>
             <Ionicons name="refresh" size={18} color={String(theme.onPrimary)} />
             <AppText color={String(theme.onPrimary)} variant="label">{copyContent(c.refresh)}</AppText>
           </Pressable>
         </View>
       ) : null}
-      {focused&&!isLoading&&stage===3?<Pet key="games" step={3} empty={!first} target={list} next={()=>first?stepTo(4):goHome()}/>:null}
-      {focused&&stage===4?<Pet key="first" step={4} empty={!first} target={gameRef} next={play}/>:null}
+      {focused&&!isLoading&&stage===3?<Pet key="games" step={3} empty={!first} target={first?'pet-games':'pet-empty'} next={()=>first?stepTo(4):goHome()}/>:null}
+      {focused&&stage===4?<Pet key="first" step={4} empty={!first} target="pet-first" next={play}/>:null}
+      {Platform.OS==="web"&&focused&&stage===5?<Pet key="daily" step={5} target="pet-daily" next={goHome}/>:null}
       <GiftInventoryModal visible={giftsOpen} viewOnly onClose={() => setGiftsOpen(false)} />
     </AppFrame>
   );

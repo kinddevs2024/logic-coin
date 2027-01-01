@@ -1,3 +1,4 @@
+import { AdminDisclosure } from "@/components/admin/admin-disclosure.web";
 import { AdminPressable as Pressable } from "@/components/admin/admin-primitives";
 import { useState } from "react";
 import {Switch, Text, View} from "react-native";
@@ -29,10 +30,12 @@ export default function AdminRaffleScreen() {
  const change=(i:number,input:Partial<Prize>)=>setPrizes(old=>old.map((p,j)=>i===j?{...p,...input}:p));const error=create.error??action.error;
  const status=(value:string)=>({draft:l("Черновик","Qoralama","Draft"),scheduled:l("Запланирован","Rejalashtirilgan","Scheduled"),live:c.live,ended:l("Завершён","Yakunlangan","Ended"),cancelled:l("Отменён","Bekor qilingan","Cancelled"),pending:l("Ожидает","Kutilmoqda","Pending"),spinning:c.spinning,finished:l("Завершён","Yakunlangan","Finished")}[value]??value);
  const end=l("Завершить событие","Tadbirni yakunlash","End event"),cancel=l("Отменить событие","Tadbirni bekor qilish","Cancel event");
- const text={color:theme.text};const panel={padding:22,gap:16,borderRadius:24} as const;
+ const text={color:theme.text};const panel={padding:14,gap:11,borderRadius:12} as const;
  return <View style={{gap:20}}>
   <AdminPageHeader title={c.title} description={l("Расписание, эфир и призовые раунды","Jadval, efir va sovrinli bosqichlar","Schedule, live stream and prize rounds")}/>
-  <Text style={{color:theme.textMuted,lineHeight:22}}>{c.rules}</Text>
+  <AdminDisclosure title={l("Правила", "Qoidalar", "Rules")}>
+    <Text style={{color:theme.textMuted,lineHeight:20}}>{c.rules}</Text>
+  </AdminDisclosure>
   {error?<Text accessibilityRole="alert" style={{color:theme.danger}}>{error.message}</Text>:null}
   {query.isPending?<AdminDataState loading/>:query.error?<AdminDataState error={query.error} onRetry={()=>void query.refetch()}/>:null}
   {event?<GlassSurface variant="strong" style={panel}>
@@ -63,7 +66,9 @@ export default function AdminRaffleScreen() {
    <AppButton loading={create.isPending} onPress={()=>create.mutate()}>{l("Сохранить черновик","Qoralamani saqlash","Save draft")}</AppButton>
   </GlassSurface>:null}
   <Text style={[text,{fontSize:20,fontWeight:"800"}]}>{l("События","Tadbirlar","Events")}</Text>
+  {history.length ? <AdminDisclosure title={l("История", "Tarix", "History")}>
   {history.map(h=><View key={h._id} style={{padding:16,borderWidth:1,borderColor:theme.border,borderRadius:16}}><Text style={[text,{fontWeight:"700"}]}>{h.title}</Text><Text style={{color:theme.textMuted}}>{status(h.status)} · {new Date(h.startsAt).toLocaleString(language,{timeZone:"Asia/Tashkent"})}</Text>{h.rounds.filter(r=>r.status==="finished").map(r=><Text key={r.id??r.label} style={{color:theme.primary,marginTop:8}}>{r.label}: {r.winnerName}</Text>)}</View>)}
+  </AdminDisclosure> : null}
  </View>;
 }
 function youtubeId(value:string){try{const u=new URL(value);if(u.protocol!=="https:")return null;const id=u.hostname==="youtu.be"?u.pathname.slice(1):["youtube.com","www.youtube.com","m.youtube.com"].includes(u.hostname)?u.searchParams.get("v")??u.pathname.match(/^\/(?:live|embed)\/([^/]+)/)?.[1]:null;return id&&/^[a-zA-Z0-9_-]{11}$/.test(id)?id:null;}catch{return null;}}

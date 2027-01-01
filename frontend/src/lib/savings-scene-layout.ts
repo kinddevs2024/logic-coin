@@ -4,18 +4,23 @@ export function getSavingsSceneLayout(
   containerWidth: number,
   windowHeight: number,
   isDesktop: boolean,
+  compact = false,
 ) {
+  const jarTopInset = 340 * 150 / 1024 - 20;
+  const topGap = compact ? 18 : 26;
+  const mobileScale = Math.max(0.5, (windowHeight * 0.5 - 32 - topGap) / (310 - jarTopInset));
   const targetWidth = Math.min(
     572, // Original 372px stage + 200px on roomy screens.
+    compact ? 372 * mobileScale : Infinity,
     Math.max(1, containerWidth) * 1.5,
-    isDesktop ? 572 : Math.max(430, windowHeight * 0.6),
+    isDesktop || compact ? 572 : Math.max(430, windowHeight * 0.6),
     // Keep the actions above the fixed navigation on shorter phones.
     isDesktop ? 572 : Math.max(240, (windowHeight - 210) * 372 / 402),
   );
   const scale = targetWidth / 372;
   // Raster jar: top -20 plus 150/1024 of its 340px canvas.
   // Together with the header's 4px margin this leaves 30px of visible space.
-  const artworkOffset = isDesktop ? 0 : 26 - (340 * 150 / 1024 - 20) * scale;
+  const artworkOffset = isDesktop ? 0 : topGap - jarTopInset * scale;
   // Let the next card overlap the island tip, but never the action buttons.
   const panelOverlap = isDesktop ? 0 : Math.min(48 * scale, Math.max(0, 92 * scale - 60));
   return {

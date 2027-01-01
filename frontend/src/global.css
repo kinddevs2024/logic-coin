@@ -60,82 +60,52 @@ html[data-theme="dark"] ::selection {
   color: #edf3fc;
 }
 
-/* Scoped to navigation: liquid-glass-react does not require Tailwind here. */
+/* The refracting surface is separated from the glyphs and pointer targets. */
 .logic-nav-glass {
-  position: absolute;
-  inset: 0;
-  border-radius: 38px;
-  pointer-events: none;
-  --nav-tint: rgba(243, 250, 255, 0.38);
-  --nav-edge: rgba(255, 255, 255, 0.86);
-  --nav-shade: rgba(49, 98, 139, 0.1);
+ position:absolute; inset:0; border-radius:38px; pointer-events:none; overflow:hidden;
+ --rim:rgba(255,255,255,.52); --low:rgba(25,55,50,.15);
+ --glow:rgba(255,255,255,.09);
+ --film:color-mix(in srgb,var(--base) 44%,transparent);
+ --lens:color-mix(in srgb,var(--accent) 10%,rgba(210,245,229,.08));
 }
-
-.logic-nav-glass[data-theme="dark"] {
-  --nav-tint: rgba(16, 37, 27, 0.88);
-  --nav-edge: rgba(162, 212, 180, 0.22);
-  --nav-shade: rgba(0, 0, 0, 0.22);
+.logic-nav-glass[data-theme="dark"]{
+ --rim:rgba(150,226,200,.23); --low:rgba(0,0,0,.15);
+ --glow:rgba(170,230,211,.025);
+ --film:color-mix(in srgb,var(--base) 63%,transparent);
+ --lens:color-mix(in srgb,var(--accent) 12%,rgba(7,42,34,.32));
 }
-
-.logic-nav-glass[data-variant="lens"] {
-  --nav-tint: rgba(223, 241, 255, 0.32);
+.logic-nav-glass[data-variant="bar"]{
+ background:rgba(245,252,248,.74);background:var(--film);
+ -webkit-backdrop-filter:blur(18px) saturate(165%);backdrop-filter:blur(18px) saturate(165%);
+ box-shadow:0 1px 2px var(--low),inset 0 1px 4px var(--glow);
 }
-
-.logic-nav-glass[data-variant="lens"][data-theme="dark"] {
-  --nav-tint: rgba(0, 122, 87, 0.20);
-  --nav-edge: rgba(82, 228, 178, 0.36);
+.logic-nav-glass[data-variant="lens"]{
+ background:var(--lens);
+ -webkit-backdrop-filter:blur(4px) saturate(160%);backdrop-filter:blur(4px) saturate(160%);
 }
-
-/* The upstream decorative layers use utility classes. Our own rim supplies
-   those highlights without a global utility stylesheet or extra hit targets. */
 .logic-nav-glass > div:not(.logic-nav-refraction):not(.logic-nav-glass-rim),
-.logic-nav-glass > span {
-  display: none;
+.logic-nav-glass > span {display:none}
+.logic-nav-refraction,.logic-nav-refraction > .glass{
+ transition:none!important;pointer-events:none;box-shadow:none!important;
 }
-
-.logic-nav-refraction,
-.logic-nav-refraction > .glass {
-  transition: none !important;
-  pointer-events: none;
-}
-
-.logic-nav-refraction > .glass {
-  display: flex !important;
-  width: 100%;
-  height: 100%;
-  box-shadow: inset 0 1px 1px var(--nav-edge), inset 0 -1px 1px var(--nav-shade) !important;
-}
-
-.logic-nav-refraction .glass__warp {
-  -webkit-backdrop-filter: blur(10px) saturate(145%);
-}
-
-.logic-nav-glass[data-refraction="false"] .glass__warp {
-  filter: none !important;
-}
-
+.logic-nav-refraction>.glass{display:flex!important;width:100%;height:100%}
 .logic-nav-glass-rim {
-  position: absolute;
-  inset: 0;
-  border: 1px solid var(--nav-edge);
-  border-radius: inherit;
-  background: linear-gradient(145deg, var(--nav-highlight), transparent 45%), var(--nav-tint);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+ position:absolute; inset:0; border-radius:inherit;
+ background: linear-gradient(156deg,var(--glow),transparent 40% 65%,var(--glow));
+ box-shadow:inset 0 0 0 1px var(--glow);
 }
-
-.logic-nav-glass[data-theme="dark"] .logic-nav-glass-rim {
-  background: linear-gradient(145deg, var(--nav-highlight), transparent 45%), var(--nav-tint);
-  box-shadow: inset 0 1px 0 rgba(225, 239, 227, 0.04);
+.logic-nav-glass[data-variant="lens"] .logic-nav-glass-rim::before{
+ content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;
+ background:linear-gradient(138deg,var(--rim) 4%,transparent 28%,var(--glow) 48%,transparent 68%,var(--rim) 91%);
+ -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;
+ mask-composite:exclude;
 }
-
-@media (prefers-reduced-transparency: reduce) {
-  .logic-nav-glass { --nav-tint: #eef5fc; }
-  .logic-nav-glass[data-theme="dark"] { --nav-tint: #10251b; }
-  .logic-nav-glass[data-variant="lens"] { --nav-tint: #d9eaff; }
-  .logic-nav-glass[data-variant="lens"][data-theme="dark"] { --nav-tint: #193e2e; }
-  .logic-nav-refraction .glass__warp {
-    filter: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
+.logic-nav-glass[data-variant="lens"] .logic-nav-glass-rim{
+ box-shadow:inset 0 1px 1px var(--rim),inset 1px 3px 6px -2px var(--glow),
+ inset -1px -2px 3px var(--glow),inset 0 -5px 8px -6px var(--low);
+}
+@media (prefers-reduced-transparency: reduce),(prefers-contrast: more),(forced-colors: active){
+ .logic-nav-glass[data-variant]{background:var(--base);-webkit-backdrop-filter:none;backdrop-filter:none}
+ .logic-nav-glass[data-variant="lens"]{background:color-mix(in srgb,var(--base) 82%,var(--accent))}
+ .logic-nav-refraction,.logic-nav-glass-rim{display:none}
 }

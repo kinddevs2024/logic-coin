@@ -1,35 +1,31 @@
+import { useLiveUpdatesConnected } from "@/hooks/use-live-updates-connected";
 import { applyChatReadReceipt } from "@/lib/chat-notification-sync";
 import { ChannelComments } from "./channel-comments";
 import { FeedAd } from "@/components/feed-ad";
-import { catchUpChatHead, replaceChatHistoryHead, type ChatHistoryPage } from "@/lib/chat-sync";
+import { chatHistoryOptions } from "@/lib/chat-history-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Reanimated, { FadeIn, FadeOut, ReduceMotion, useReducedMotion } from "react-native-reanimated";
+import { useReducedMotion } from "react-native-reanimated";
 import { useVisibleChatSeq } from "./use-visible-chat-seq";
 import { MotionEntrance } from "@/components/motion-entrance";
-import { OfficialBadge } from "./official-badge";
 import {
   watchChatConversation,
   subscribeToChallengeUpdates,
   sendChatTyping,
 } from "@/lib/challenge-live-updates";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { ChatThemeProvider } from "./chat-theme";
 import { ChatThemePreview } from "./chat-theme-preview";
 import { ChatPopover, type ChatAnchor } from "./chat-popover";
 import {
-  focusManager,
-  type InfiniteData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
-import * as Clipboard from "expo-clipboard";
 import {
   Animated,
   ActivityIndicator,
   AppState,
-  BackHandler,
   FlatList,
   Image,
   Keyboard,
@@ -66,9 +62,6 @@ import { ChatAction, ChatSheet } from "./chat-sheet";
 import { ChatBubble } from "./chat-bubble";
 import { VoiceRecorder } from "./voice-recorder";
 
-const selectionEntering = FadeIn.duration(110).withInitialValues({ opacity: 0.5 }).reduceMotion(ReduceMotion.System);
-const selectionExiting = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
-
 const ChatWallpaper = memo(function ChatWallpaper({ uri }: { uri: string }) {
   const source = useMemo(() => ({ uri }), [uri]);
   return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -99,7 +92,8 @@ function ConversationPaneContent({
   onInfo: () => void;
 }) {
   const { language } = useTranslation();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const webComposer = Platform.OS === "web";
   const maxComposerHeight = Math.max(124, Math.min(360, Math.floor(windowHeight * 0.4)));
   const composerRef = useRef<TextInput>(null);
   const [contactOpen, setContactOpen] = useState(false);
@@ -124,8 +118,8 @@ function ConversationPaneContent({
   const [inputHeight, setInputHeight] = useState(44);
   const [chatMenu, setChatMenu] = useState(false);
   const [themesOpen, setThemesOpen] = useState(false);
-  const [deleting, setDeleting] = useState<ChatItem[] | null>(null);
-  const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set());
+  const [actionAnchor, setActionAnchor] = useState<ChatAnchor>({x: 180, y: 180});
+  const [deleting, setDeleting] = useState<ChatItem | null>(null);
   const [draftPhoto, setDraftPhoto] = useState<string | null>(null);
   const [headerHeight, setHeaderHeight] = useState(68);
   const reducedMotion = useReducedMotion();
@@ -162,6 +156,20 @@ function ConversationPaneContent({
     [search, setSearch] = useState(initialSearch),
     [showSearch, setShowSearch] = useState(Boolean(initialSearch)),
     [error, setError] = useState<string | null>(null);
+  const stackComposerActions = !webComposer && Boolean(text);
+  useLayoutEffect(() => {
+    if (!webComposer || voiceActive) return;
+    const input = composerRef.current as unknown as HTMLTextAreaElement | null;
+    if (!input?.offsetWidth) return;
+    const borderHeight = input.offsetHeight - input.clientHeight;
+    const previousHeight = input.style.height;
+    const previousScroll = input.scrollTop;
+    input.style.height = "44px";
+    const height = Math.min(maxComposerHeight, Math.max(44, input.scrollHeight + borderHeight));
+    input.style.height = previousHeight;
+    if (previousScroll) input.scrollTop = previousScroll;
+    setInputHeight(height);
+  }, [webComposer, maxComposerHeight, text, voiceActive, windowWidth]);
   useEffect(() => {
     const animation = Animated.timing(searchAnimation, {
       toValue: showSearch ? 1 : 0,
@@ -179,26 +187,17 @@ function ConversationPaneContent({
   const [viewedMessage, setViewedMessage] = useState<ChatItem | null>(null);
   const viewers = useQuery({queryKey:["chat-viewers",token,room.id,viewedMessage?.id],enabled:Boolean(viewedMessage?.own),queryFn:()=>chatApi.viewers(token,room.id,viewedMessage!.id)});
   const [reply, setReply] = useState<ChatItem | null>(null),
-    [editing, setEditing] = useState<ChatItem | null>(null);
-  const [actionMenu, setActionMenu] = useState<{ item: ChatItem; anchor: ChatAnchor; closing: boolean } | null>(null);
-  const action = actionMenu?.item;
-  const afterActionClose = useRef<(() => void) | null>(null);
-  const closeAction = useCallback((next?: () => void) => {
-    if (next) afterActionClose.current = next;
-    setActionMenu(current => current && !current.closing ? { ...current, closing: true } : current);
-  }, []);
-  const finishActionClose = useCallback(() => {
-    setActionMenu(null);
-    const next = afterActionClose.current;
-    afterActionClose.current = null;
-    next?.();
-  }, []);
+    [editing, setEditing] = useState<ChatItem | null>(null),
+    [action, setAction] = useState<ChatItem | null>(null);
   useEffect(() => {
     if (!reply) return;
     const timer = setTimeout(() => composerRef.current?.focus(), Platform.OS === "web" ? 0 : 250);
     return () => clearTimeout(timer);
   }, [reply]);
-  const [forward, setForward] = useState<{ messageId: string; clientId: string }[] | null>(null),
+  const [forward, setForward] = useState<{
+      message: ChatItem;
+      clientId: string;
+    } | null>(null),
     [forwardSearch, setForwardSearch] = useState("");
   const [report, setReport] = useState<ChatItem | null>(null),
     [reason, setReason] = useState(""),
@@ -230,43 +229,11 @@ function ConversationPaneContent({
   const list = useRef<FlatList<ChatItem>>(null),
     autoScroll = useRef(true),
     readSeq = useRef(0);
-  const historyKey = useMemo(() => ["chat-messages", token, room.id, search] as const, [token, room.id, search]);
-  type History = InfiniteData<ChatHistoryPage<ChatItem>, number | undefined>;
+  const connected = useLiveUpdatesConnected(token);
   const query = useInfiniteQuery({
-    queryKey: historyKey,
-    queryFn: ({ pageParam }) => {
-      if (pageParam !== undefined || search) return chatApi.messages(token, room.id, pageParam, search || undefined);
-      const cached = client.getQueryData<History>(historyKey);
-      return catchUpChatHead(before => chatApi.messages(token, room.id, before), cached?.pages[0]);
-    },
-    initialPageParam: undefined as number | undefined,
-    getNextPageParam: (last) => last.before ?? undefined,
-    staleTime: 3000,
+    ...chatHistoryOptions(client, token, room.id, search),
+    refetchInterval: connected ? 45_000 : 5_000,
   });
-  useEffect(() => {
-    if (search) return;
-    let disposed = false;
-    let pending = false;
-    const refreshHead = async () => {
-      if (disposed || pending || !focusManager.isFocused()) return;
-      if (client.getQueryState(historyKey)?.fetchStatus !== "idle") return;
-      const cached = client.getQueryData<History>(historyKey);
-      if (!cached?.pages[0]) return;
-      pending = true;
-      try {
-        const head = await catchUpChatHead(before => chatApi.messages(token, room.id, before), cached.pages[0]);
-        if (disposed || client.getQueryData(historyKey) !== cached ||
-            client.getQueryState(historyKey)?.fetchStatus !== "idle") return;
-        const updated = replaceChatHistoryHead(cached, head);
-        if (updated) client.setQueryData(historyKey, updated);
-        else await client.invalidateQueries({ queryKey: historyKey, exact: true }, { cancelRefetch: false });
-      } finally {
-        pending = false;
-      }
-    };
-    const timer = setInterval(() => { void refreshHead().catch(() => {}); }, 5000);
-    return () => { disposed = true; clearInterval(timer); };
-  }, [client, historyKey, room.id, search, token]);
   const refresh = useCallback(() => {
     void client.invalidateQueries({ queryKey: ["chat-list", token] }, { cancelRefetch: false });
     return client.invalidateQueries({ queryKey: ["chat-messages", token, room.id] }, { cancelRefetch: false });
@@ -275,7 +242,7 @@ function ConversationPaneContent({
     await refresh();
     await client.invalidateQueries({ queryKey: ["chat-messages", token, room.id] }, { cancelRefetch: false, throwOnError: true });
   }, [client, token, room.id, refresh]);
-  const outbox = useChatOutbox(token, accountId, room.id, confirmSent);
+  const outbox = useChatOutbox(token, accountId, room.id, confirmSent, setError);
   const [reactionOverrides, setReactionOverrides] = useState<Record<string, ChatItem["reactions"]>>({});
   const reacting = useRef(false);
   const items = useMemo(() => {
@@ -286,32 +253,6 @@ function ConversationPaneContent({
     return search ? messages : mergeOutgoingMessages(messages,outbox.items,accountId,c.attach);
   }, [query.data, reactionOverrides, search, outbox.items, accountId, c.attach]);
   const displayItems = useMemo(() => [...items].reverse(), [items]);
-  const selectedMessages = useMemo(() => items.filter(item => selection.has(item.id)), [items, selection]);
-  const selecting = selectedMessages.length > 0;
-  const selectedText = selectedMessages.map(message => message.text).filter(text => text.trim()).join("\n\n");
-
-  const clearSelection = useCallback(() => setSelection(new Set()), []);
-  const toggleSelection = useCallback((item: ChatItem) => {
-    if (busy || item.pending || item.deleted) return;
-    if (!selecting) {
-      closeAction();
-      if (Keyboard.isVisible()) Keyboard.dismiss();
-    }
-    setSelection(current => {
-      const next = new Set(current);
-      if (next.has(item.id)) next.delete(item.id);
-      else next.add(item.id);
-      return next;
-    });
-  }, [busy, closeAction, selecting]);
-  useEffect(() => {
-    if (!selecting || Platform.OS === "web") return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      clearSelection();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [clearSelection, selecting]);
   const pinnedMessages = query.data?.pages[0]?.pinned ?? items.filter(item => item.pinned && !item.deleted).slice().reverse();
   const [pinIndex, setPinIndex] = useState(0);
   const pinnedMessage = pinnedMessages[pinIndex % Math.max(1, pinnedMessages.length)];
@@ -319,7 +260,7 @@ function ConversationPaneContent({
   useEffect(()=>{if(!highlightedMessage)return;const timer=setTimeout(()=>setHighlightedMessage(null),3000);return()=>clearTimeout(timer);},[highlightedMessage]);
   const [jumpToPin, setJumpToPin] = useState<string | null>(null);
   const { isFetching, hasNextPage, fetchNextPage } = query;
-  const lastPositionedMessage = useRef<string | undefined>(undefined);
+  const historyLaidOut = useRef(false);
   const olderHistoryRequested = useRef(false);
   useEffect(() => {
     if (!olderHistoryRequested.current || isFetching || !hasNextPage) return;
@@ -360,7 +301,7 @@ function ConversationPaneContent({
     setError(null);
     try {
       await operation();
-      closeAction();
+      setAction(null);
       refresh();
     } catch (err) {
       showError(err);
@@ -371,7 +312,7 @@ function ConversationPaneContent({
   const reactToMessage = async (item: ChatItem, emoji: string) => {
     if (reacting.current) return;
     reacting.current = true;
-    closeAction();
+    setAction(null);
     setError(null);
     const next = item.reactions.some(r => r.userId === accountId && r.emoji === emoji) ? "" : emoji;
     const ownReaction = item.reactions.find(r => r.userId === accountId);
@@ -439,38 +380,14 @@ function ConversationPaneContent({
       setBusy(false);
     }
   };
-  const startForward = (messages: ChatItem[]) => {
-    setForwardSearch("");
-    setForward(messages.map(message => ({ messageId: message.id, clientId: Crypto.randomUUID() })));
-    closeAction();
-  };
-  const forwardTo = async ({ chatId, userId }: { chatId?: string; userId?: string }) => {
+  const forwardTo = async (id: string) => {
     if (!forward || busy) return;
     await run(async () => {
-      const target = userId ? (await chatApi.direct(token, userId)).id : chatId;
-      if (!target) return;
-      for (const message of forward) {
-        await chatApi.send(token, target, { clientId: message.clientId, forwardId: message.messageId });
-      }
+      await chatApi.send(token, id, {
+        clientId: forward.clientId,
+        forwardId: forward.message.id,
+      });
       setForward(null);
-      clearSelection();
-    });
-  };
-  const deleteMessages = (remove: "self" | "all") => {
-    if (!deleting || busy) return;
-    void run(async () => {
-      for (const message of deleting) {
-        await chatApi.change(token, message.id, { remove });
-        setDeleting(current => current?.filter(item => item.id !== message.id).length
-          ? current.filter(item => item.id !== message.id)
-          : null);
-        setSelection(current => {
-          if (!current.has(message.id)) return current;
-          const next = new Set(current);
-          next.delete(message.id);
-          return next;
-        });
-      }
     });
   };
   const share = async (item: ChatItem) => {
@@ -563,7 +480,7 @@ function ConversationPaneContent({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={c.cancel}
-            onPress={selecting ? clearSelection : onBack}
+            onPress={onBack}
             style={styles.icon}
           >
             <Ionicons
@@ -607,9 +524,6 @@ function ConversationPaneContent({
                         ? c.support
                         : room.title}
                 </AppText>
-                {room.isOfficial ?? Boolean(room.systemKey || (room.kind === "support" && room.isOwner !== true)) ? (
-                  <OfficialBadge />
-                ) : null}
               </View>
               <AppText variant="caption" muted>
                 {room.kind === "channel"
@@ -705,9 +619,7 @@ function ConversationPaneContent({
         <FlatList
           ref={list}
           inverted
-          removeClippedSubviews={Platform.OS === "android" ? false : undefined}
           data={displayItems}
-          extraData={selection}
           keyExtractor={(item) => item.clientId ?? item.id}
           style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
@@ -747,14 +659,9 @@ function ConversationPaneContent({
           }}
           scrollEventThrottle={100}
           onContentSizeChange={() => {
-            const latest = displayItems[0];
-            const id = latest?.clientId ?? latest?.id;
-            if (!id || lastPositionedMessage.current === id) return;
-            const hadMessages = lastPositionedMessage.current !== undefined;
-            lastPositionedMessage.current = id;
-            if (autoScroll.current) {
-              list.current?.scrollToOffset({ offset: 0, animated: hadMessages && !reducedMotion });
-            }
+            if (autoScroll.current)
+              list.current?.scrollToOffset({ offset: 0, animated: historyLaidOut.current && !reducedMotion });
+            historyLaidOut.current = true;
           }}
           ListFooterComponent={query.isFetchingNextPage ? (
             <ActivityIndicator color={String(theme.primary)} style={{ padding: 14 }} />
@@ -771,41 +678,20 @@ function ConversationPaneContent({
               </View>
             ) : null
           }
-          renderItem={({ item, index }) => {
-            const isSelected = selection.has(item.id);
-            const joinsAbove = selection.has(displayItems[index + 1]?.id ?? "");
-            const joinsBelow = selection.has(displayItems[index - 1]?.id ?? "");
-            const canTapToSelect = selecting && !item.pending && !item.deleted;
-            return <View collapsable={false}>
-              {isSelected ? <Reanimated.View
-                pointerEvents="none"
-                entering={selectionEntering}
-                exiting={selectionExiting}
-                style={[StyleSheet.absoluteFill, {
-                  backgroundColor: theme.primarySoft,
-                  borderTopLeftRadius: joinsAbove ? 0 : 16,
-                  borderTopRightRadius: joinsAbove ? 0 : 16,
-                  borderBottomLeftRadius: joinsBelow ? 0 : 16,
-                  borderBottomRightRadius: joinsBelow ? 0 : 16,
-                }]}
-              /> : null}
-              <View accessibilityElementsHidden={canTapToSelect} importantForAccessibility={canTapToSelect ? "no-hide-descendants" : "auto"}>
-                <ChatBubble
+          renderItem={({ item, index }) => (
+            <View><ChatBubble
               showAvatar={!(index > 0 && !item.system && !displayItems[index - 1]?.system && item.sender.id === displayItems[index - 1]?.sender.id && item.own === displayItems[index - 1]?.own)}
               item={item}
               room={room}
-              highlighted={!isSelected && item.id === highlightedMessage}
-              selecting={selecting}
-              selected={isSelected}
-              onSelect={toggleSelection}
+              highlighted={item.id === highlightedMessage}
               onReplyPress={id=>{autoScroll.current=false;setShowSearch(false);setSearchDraft("");setSearch("");setJumpToPin(id);}}
               onComments={() => setCommentPost(item)}
               onViewers={item.own ? () => setViewedMessage(item) : undefined}
               onVote={item.poll ? option => { void chatApi.vote(token,room.id,item.id,option).then(() => refresh()).catch(showError); } : undefined}
               onActions={(message, anchor) => {
-                if (selecting) { toggleSelection(message); return; }
                 if (message.pending) return;
-                setActionMenu({ item: message, anchor: anchor ?? { x: 180, y: 180 }, closing: false });
+                setActionAnchor(anchor ?? {x: 180, y: 180});
+                setAction(message);
               }}
               onProfile={onProfile}
               onPhoto={setPhoto}
@@ -815,19 +701,9 @@ function ConversationPaneContent({
                   void client.invalidateQueries({ queryKey: ["chat-messages", token, room.id] });
                 }).catch(showError);
               }}
-                />
-              </View>
-              {canTapToSelect ? <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={c.messageActions}
-                accessibilityState={{ selected: isSelected }}
-                disabled={busy}
-                android_ripple={{ color: theme.primarySoft }}
-                onPress={() => toggleSelection(item)}
-                style={StyleSheet.absoluteFill}
-              /> : null}
-            </View>;
-          }}
+            />
+            </View>
+          )}
           ListHeaderComponent={
             <>
               {room.systemKey === "news" ? <FeedAd placement="official-news"/> : null}
@@ -857,36 +733,7 @@ function ConversationPaneContent({
             </AppText>
           </Pressable>
         ) : null}
-        {selecting ? (
-          <View testID="message-selection-toolbar" style={[styles.selectionToolbar, {
-            backgroundColor: theme.surface,
-            borderTopColor: theme.border,
-            paddingBottom: 8 + (Platform.OS === "web" ? 0 : insets.bottom),
-          }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel={c.cancel} onPress={clearSelection} disabled={busy} style={styles.icon}>
-              <Ionicons name="close" size={23} color={String(theme.text)} />
-            </Pressable>
-            <AppText style={{ flex: 1 }} numberOfLines={1}>{c.messagesSelected} {selectedMessages.length}</AppText>
-            {selectedText ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={c.copyMessages} disabled={busy} style={styles.icon}
-                onPress={() => void Clipboard.setStringAsync(selectedText).then(copied => {
-                  if (copied) clearSelection();
-                  else setError(c.error);
-                }).catch(showError)}>
-                <Ionicons name="copy-outline" size={22} color={String(theme.primary)} />
-              </Pressable>
-            ) : null}
-
-            {selectedMessages.every(message => !message.system && !message.deleted) ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={c.forward} onPress={() => startForward(selectedMessages)} disabled={busy} style={styles.icon}>
-                <Ionicons name="arrow-redo-outline" size={23} color={String(theme.primary)} />
-              </Pressable>
-            ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel={c.deleteMessages} onPress={() => setDeleting(selectedMessages)} disabled={busy} style={styles.icon}>
-              <Ionicons name="trash-outline" size={23} color={String(theme.danger)} />
-            </Pressable>
-          </View>
-        ) : room.canPost && !needsFriend ? (
+        {room.canPost && !needsFriend ? (
           <View
             style={[
               styles.composer,
@@ -931,7 +778,7 @@ function ConversationPaneContent({
                 </Pressable>
               </View>)}
             </View> : null}
-            <View style={[styles.composeLine, Boolean(text) && { paddingBottom: 50 }]}>
+            <View testID="chat-message-composer" style={[styles.composeLine, stackComposerActions && { paddingBottom: 50 }]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={c.attach}
@@ -942,7 +789,7 @@ function ConversationPaneContent({
                   Boolean(editing)
                 }
                 onPress={() => setAttachMenu(true)}
-                style={[styles.icon, Boolean(text) && { position: "absolute", bottom: 0, left: 0 }]}
+                style={[styles.icon, stackComposerActions && { position: "absolute", bottom: 0, left: 0 }]}
               >
                 {uploading ? (
                   <ActivityIndicator color={String(theme.primary)} />
@@ -979,17 +826,6 @@ function ConversationPaneContent({
                 }}
                 blurOnSubmit={false}
                 numberOfLines={1}
-                onChange={Platform.OS === "web" ? event => {
-                  const target = (event.nativeEvent as unknown as { target?: HTMLTextAreaElement }).target;
-                  if (!target || typeof target.scrollHeight !== "number") return;
-                  requestAnimationFrame(() => {
-                    const previous = target.style.height;
-                    target.style.height = "44px";
-                    const height = Math.min(maxComposerHeight, Math.max(44, target.scrollHeight));
-                    target.style.height = previous;
-                    setInputHeight(current => current === height ? current : height);
-                  });
-                } : undefined}
                 onContentSizeChange={
                   Platform.OS === "web"
                     ? undefined
@@ -1010,13 +846,6 @@ function ConversationPaneContent({
                 value={text}
                 onChangeText={(value) => {
                   setText(value);
-                  if (Platform.OS === "web")
-                    setInputHeight(
-                      Math.min(
-                        maxComposerHeight,
-                        Math.max(44, 24 + value.split("\n").length * 20),
-                      ),
-                    );
                   if (value && Date.now() - typingSent.current > 4000) {
                     typingSent.current = Date.now();
                     void sendChatTyping(token, room.id).catch(() => {});
@@ -1026,6 +855,7 @@ function ConversationPaneContent({
                 placeholderTextColor={theme.textMuted}
                 style={[
                   ...inputStyle,
+                  webComposer && { minWidth: 0 },
                   {
                     display: voiceActive ? "none" : "flex",
                     flex: 1,
@@ -1057,7 +887,7 @@ function ConversationPaneContent({
                   onPress={() => {
                     void send();
                   }}
-                  style={[styles.send, { backgroundColor: theme.primary }, Boolean(text) && { position: "absolute", bottom: 0, right: 0 }]}
+                  style={[styles.send, webComposer && styles.webSend, { backgroundColor: theme.primary }, stackComposerActions && { position: "absolute", bottom: 0, right: 0 }]}
                 >
                   {busy ? (
                     <ActivityIndicator color={String(theme.onPrimary)} />
@@ -1103,8 +933,8 @@ function ConversationPaneContent({
           </ChatSheet>
         ) : null}
         {commentPost ? <ChannelComments room={room} item={commentPost} token={token} onClose={()=>setCommentPost(null)} onProfile={onProfile} onChanged={()=>{void query.refetch();}}/> : null}
-        {action && actionMenu ? (
-          <ChatPopover anchor={actionMenu.anchor} closing={actionMenu.closing} onClose={() => closeAction()} onClosed={finishActionClose}>
+        {action ? (
+          <ChatPopover anchor={actionAnchor} onClose={() => setAction(null)}>
             {!action.deleted ? (
               <View
                 style={{
@@ -1118,7 +948,9 @@ function ConversationPaneContent({
                     accessibilityRole="button"
                     accessibilityLabel={emoji}
                     disabled={busy}
-                    onPress={() => closeAction(() => { void reactToMessage(action, emoji); })}
+                    onPress={() => {
+                      void reactToMessage(action, emoji);
+                    }}
                     style={{ flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 6, alignItems: "center", justifyContent: "center" }}
                   >
                     <AppText style={{ fontSize: 25, lineHeight: 34, includeFontPadding: true, flexShrink: 0 }}>{emoji}</AppText>
@@ -1130,35 +962,45 @@ function ConversationPaneContent({
               <ChatAction
                 title={c.reply}
                 icon="return-up-back"
-                onPress={() => closeAction(() => {
+                onPress={() => {
                   setReply(action);
                   setEditing(null);
+                  setAction(null);
                   composerRef.current?.focus();
-                })}
+                }}
               />
             ) : null}
             {!action.postId && !action.deleted && !action.system ? (
               <ChatAction
                 title={c.forward}
                 icon="arrow-redo-outline"
-                onPress={() => closeAction(() => startForward([action]))}
+                onPress={() => {
+                  setForward({
+                    message: action,
+                    clientId: Crypto.randomUUID(),
+                  });
+                  setAction(null);
+                }}
               />
             ) : null}
-            {!action.deleted ? (
+            {!action.deleted && !action.postId ? (
               <ChatAction
                 title={c.share}
                 icon="share-outline"
-                onPress={() => closeAction(() => { void run(() => share(action)); })}
+                onPress={() => {
+                  void run(() => share(action));
+                }}
               />
             ) : null}
-            {!action.postId && action.own && !action.deleted ? (
+            {action.own && !action.deleted && !action.postId ? (
               <ChatAction
                 title={c.edit}
                 icon="pencil-outline"
-                onPress={() => closeAction(() => {
+                onPress={() => {
                   setEditing(action);
                   setText(action.text);
-                })}
+                  setAction(null);
+                }}
               />
             ) : null}
             {room.canManage && !action.deleted ? (
@@ -1174,28 +1016,27 @@ function ConversationPaneContent({
                 }}
               />
             ) : null}
-            <ChatAction title={c.deleteMessage} danger icon="trash-outline" onPress={() => closeAction(() => setDeleting([action]))} />
+            <ChatAction title={c.deleteMessage} danger icon="trash-outline" onPress={() => { setDeleting(action); setAction(null); }} />
             {!action.own ? (
               <ChatAction
                 title={c.report}
                 danger
                 icon="flag-outline"
-                onPress={() => closeAction(() => setReport(action))}
+                onPress={() => {
+                  setReport(action);
+                  setAction(null);
+                }}
               />
             ) : null}
           </ChatPopover>
         ) : null}
-        {deleting ? <ChatSheet title={deleting.length > 1 ? c.deleteMessages : c.deleteMessage} onClose={() => { if (!busy) setDeleting(null); }}>
-          <ChatAction title={c.hide} icon="person-outline" disabled={busy} onPress={() => deleteMessages("self")} />
-          {deleting.every(message => (message.own || room.canManage) && !message.deleted)
-            ? <ChatAction title={deleting.length > 1 ? c.deleteForEveryone : room.kind === "direct" || room.kind === "support" ? `${c.deleteForBoth} ${room.peer?.name ?? c.support}` : c.remove}
-                icon="people-outline" danger disabled={busy} onPress={() => deleteMessages("all")} />
-            : null}
+        {deleting ? <ChatSheet title={c.deleteMessage} onClose={() => setDeleting(null)}>
+          <ChatAction title={c.hide} icon="person-outline" disabled={busy} onPress={() => void run(async () => { await chatApi.change(token, deleting.id, {remove: "self"}); setDeleting(null); })} />
+          {(deleting.own || room.canManage) && !deleting.deleted ? <ChatAction title={room.kind === "direct" || room.kind === "support" ? `${c.deleteForBoth} ${room.peer?.name ?? c.support}` : c.remove} icon="people-outline" danger disabled={busy} onPress={() => void run(async () => { await chatApi.change(token, deleting.id, {remove: "all"}); setDeleting(null); })} /> : null}
           {error ? <AppText accessibilityRole="alert" color={String(theme.danger)}>{error}</AppText> : null}
         </ChatSheet> : null}
         {forward ? (
-          <ChatSheet title={c.choose} onClose={() => { if (!busy) setForward(null); }}>
-            {error ? <AppText accessibilityRole="alert" color={String(theme.danger)}>{error}</AppText> : null}
+          <ChatSheet title={c.choose} onClose={() => setForward(null)}>
             <TextInput
               value={forwardSearch}
               onChangeText={setForwardSearch}
@@ -1210,7 +1051,16 @@ function ConversationPaneContent({
                 accessibilityRole="button"
                 accessibilityLabel={person.name}
                 style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:8}}
-                onPress={() => void forwardTo({ userId: person.id })}
+                onPress={() => {
+                  void run(async () => {
+                    const target = await chatApi.direct(token, person.id);
+                    await chatApi.send(token, target.id, {
+                      clientId: forward.clientId,
+                      forwardId: forward.message.id,
+                    });
+                    setForward(null);
+                  });
+                }}
               ><Avatar userId={person.id} name={person.name} avatarUrl={person.avatarUrl} size={42}/><AppText>{person.name}</AppText></Pressable>
             ))}
             {chats
@@ -1223,7 +1073,7 @@ function ConversationPaneContent({
                   accessibilityLabel={r.title}
                   style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:8}}
                   onPress={() => {
-                    void forwardTo({ chatId: r.id });
+                    void forwardTo(r.id);
                   }}
                 ><Avatar userId={r.peer?.id ?? r.id} name={r.title} avatarUrl={r.peer?.avatarUrl ?? (r.avatarUrl ? chatMediaUrl(r.avatarUrl) : null)} size={42}/><View style={{flex:1}}><AppText numberOfLines={1}>{r.title}</AppText><AppText muted variant="caption" numberOfLines={1}>{r.lastOutgoing?.preview || (r.lastOutgoing?.hasAttachment ? c.attach : "")}</AppText></View></Pressable>
               ))}
@@ -1407,7 +1257,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  selectionToolbar: { flexDirection: "row", alignItems: "center", gap: 4, paddingTop: 8, paddingHorizontal: 10, borderTopWidth: 1 },
+  webSend: { width: 42, height: 42 },
   replyLine: {
     flexDirection: "row",
     alignItems: "center",

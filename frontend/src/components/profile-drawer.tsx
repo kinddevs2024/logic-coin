@@ -1,3 +1,4 @@
+import { PostSettings } from "@/components/posts/settings";
 import { useRouter } from "expo-router";
 import { useUiCopy } from "@/components/localized-native";
 import { useQuery } from "@tanstack/react-query";
@@ -39,11 +40,13 @@ export function ProfileDrawer({
   onClose,
   onSettings,
   onInvite,
+  onNotifications,
 }: {
   visible: boolean;
   onClose: () => void;
   onSettings: () => void;
   onInvite: () => void;
+  onNotifications?: () => void;
 }) {
   const { copyText, copyContent } = useUiCopy();
   const router = useRouter();
@@ -232,7 +235,7 @@ export function ProfileDrawer({
                 </View>
               </LinearGradient>
 
-              {user.role === "owner" || user.role === "admin" ? <Pressable accessibilityRole="link" onPress={()=>{onClose();router.push((user.role==="owner"?"/owner":"/admin") as never);}} style={{padding:16}}><AppText variant="label">{user.role==="owner"?"Owner · Статистика и финансы":"Admin · Управление платформой"}</AppText></Pressable> : null}
+              {user.role === "owner" || user.role === "admin" ? <Pressable accessibilityRole="link" onPress={()=>{onClose();if(user.role==="admin"&&Platform.OS!=="web")void Linking.openURL("https://logic-coin.online/admin");else router.push((user.role==="owner"?"/owner":"/admin") as never);}} style={{padding:16}}><AppText variant="label">{user.role==="owner"?"Owner · Статистика и финансы":"Admin · Управление платформой"}</AppText></Pressable> : null}
               {user.role === "owner" ? <Pressable accessibilityRole="link" onPress={()=>{onClose();if(Platform.OS==="web")router.push("/admin" as never);else void Linking.openURL("https://logic-coin.online/admin");}} style={{padding:16}}><AppText variant="label">Администрация</AppText></Pressable> : null}
               <View style={styles.stats}>
                 <GlassSurface style={styles.stat} intensity={48}>
@@ -252,6 +255,7 @@ export function ProfileDrawer({
                 </GlassSurface>
               </View>
 
+              <PostSettings afterClose={closeWithAction} />
               <AppButton
                 variant="secondary"
                 icon="settings-outline"
@@ -266,6 +270,9 @@ export function ProfileDrawer({
               >
                 {copyContent(t("home.drawer.invite"))}
               </AppButton>
+              {onNotifications && <AppButton variant="secondary" icon="notifications-outline" onPress={() => closeWithAction(onNotifications)}>
+                {copyText("Уведомления")}
+              </AppButton>}
             </ScrollView>
           </GlassSurface>
         </Animated.View>

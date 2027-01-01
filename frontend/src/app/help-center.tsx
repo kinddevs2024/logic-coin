@@ -51,6 +51,9 @@ export default function HelpCenter() {
           accessibilityLabel={tour}
           onPress={() => {
             stepTo(1);
+            try {
+              sessionStorage.setItem("petpal-replay", "1");
+            } catch {}
             router.dismissTo("/(tabs)");
           }}
           style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}

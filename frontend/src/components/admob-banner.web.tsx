@@ -1,3 +1,4 @@
+import { googleDisplayAdsEnabled } from "@/lib/google-display-ads.web";
 import { useEffect, useState , createElement } from "react";
 
 
@@ -15,7 +16,7 @@ export function AdmobBannerSlot() {
   }, []);
 
   useEffect(() => {
-    if (!desktop) return;
+    if (!googleDisplayAdsEnabled || !desktop) return;
     try {
       const adWindow = window as Window & { adsbygoogle?: Record<string, unknown>[] };
       (adWindow.adsbygoogle = adWindow.adsbygoogle || []).push({});
@@ -24,7 +25,7 @@ export function AdmobBannerSlot() {
     }
   }, [desktop]);
 
-  if (!desktop) return null;
+  if (!googleDisplayAdsEnabled || !desktop) return null;
   return createElement(
     "div",
     {

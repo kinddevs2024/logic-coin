@@ -12,23 +12,13 @@ export function createSerialChatRefresh(run: () => Promise<unknown>) {
     return active;
   };
 }
-export type ChatHistoryPage<T extends { id: string; seq: number }> = { items: T[]; before: number | null; pinned?: { id: string; seq: number; text: string; hasAttachments: boolean }[] };
-
-export function replaceChatHistoryHead<T extends { id: string; seq: number }, P>(
-  history: { pages: ChatHistoryPage<T>[]; pageParams: P[] },
-  head: ChatHistoryPage<T>,
-) {
-  // A moved cursor can leave a gap between the new head and the old pages.
-  if (history.pages.length > 1 && head.before !== history.pages[0]?.before) return null;
-  return { ...history, pages: [head, ...history.pages.slice(1)] };
-}
-
+export type ChatHistoryPage<T extends { id: string; seq: number }> = { items: T[]; before: number | null; visibilityVersion?: string; pinned?: { id: string; seq: number; text: string; hasAttachments: boolean }[] };
 export async function catchUpChatHead<T extends { id: string; seq: number }>(
   fetchPage: (before?: number) => Promise<ChatHistoryPage<T>>,
   cached?: ChatHistoryPage<T>,
 ): Promise<ChatHistoryPage<T>> {
   const latest = await fetchPage();
-  if (!cached?.items.length || !latest.items.length) return latest;
+  if (!cached?.items.length || !latest.items.length || cached.visibilityVersion !== latest.visibilityVersion) return latest;
   const knownMax = Math.max(...cached.items.map(item => item.seq));
   const incoming = [...latest.items];
   let cursor = latest.before;

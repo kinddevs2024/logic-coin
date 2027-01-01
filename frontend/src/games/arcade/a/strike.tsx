@@ -1,3 +1,4 @@
+import {useGameSession} from "../../session-context";
 import { useUiCopy } from "@/components/localized-native";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,7 +30,8 @@ function classify(position: number): Hit {
 
 export function StrikeGame({ initialBestScore = 0, paused = false, skin, challengeMode = false, onExit, onComplete }: ArcadeGameProps) {
   const { copyText, copyContent } = useUiCopy();
-  const { attemptLimit, winningHits, perfectGradeHits, excellentGradeHits } = strikeRules(challengeMode);
+  const tutorial=useGameSession()?.tutorial;
+  const { attemptLimit, winningHits, perfectGradeHits, excellentGradeHits } = tutorial?{attemptLimit:1,winningHits:1,perfectGradeHits:1,excellentGradeHits:1}:strikeRules(challengeMode);
   const theme = resolveArcadeSkin(skin, "#FF2D2D", "#F0C040");
   const resultAccent = skin && skin.id !== "classic" ? theme.primary : "#F0C040";
   const tapAccent = skin && skin.id !== "classic" ? theme.secondary : "#F5F5F0";
@@ -51,7 +53,7 @@ export function StrikeGame({ initialBestScore = 0, paused = false, skin, challen
   const buttonScale = useSharedValue(1);
   const buttonStyle = useAnimatedStyle(() => ({ transform: [{ scale: buttonScale.value }] }));
 
-  const currentSpeed = strikeSpeed(hits.length + 1);
+  const currentSpeed = tutorial ? 0.45 : strikeSpeed(hits.length + 1);
   useEffect(() => {
     if (phase !== "playing" || paused) return;
     lastFrame.current = Date.now();

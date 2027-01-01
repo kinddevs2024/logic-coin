@@ -1,3 +1,4 @@
+import { AdminDisclosure } from "@/components/admin/admin-disclosure.web";
 import { AdminPressable as Pressable } from "@/components/admin/admin-primitives";
 import { CopyTextInput as TextInput, useUiCopy } from "@/components/localized-native";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,10 +59,12 @@ export default function AdminUsersScreen() {
 
   return <View style={{ gap: 14 }}>
     <AdminPageHeader title="Пользователи" description="Профили, настройки и текущие балансы. Деньги вводятся в центах: 1000 = $10. История заработка и резерв вывода сохраняются." />
-    <AdminUserSearch onSearch={onSearch} />
+    <View style={{ gap: 10, flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
+      <View style={{ flex: 1, minWidth: 180 }}><AdminUserSearch onSearch={onSearch} /></View>
+      <AppText variant="caption" muted>{copyText("Всего: ")}{copyContent(query.data?.total ?? 0)}</AppText>
+    </View>
     {notice ? <AppText accessibilityRole="alert">{copyContent(notice)}</AppText> : null}
     {query.error ? <AppText>{copyContent(String(query.error))}</AppText> : null}
-    <AppText>{copyText("Всего: ")}{copyContent(query.data?.total ?? 0)}</AppText>
     <View onLayout={event => setGridWidth(event.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {(query.data?.users ?? []).map(user => {
         const balance = ((user.wallet?.availableUnits ?? 0) / 100).toFixed(2);
@@ -71,7 +74,7 @@ export default function AdminUsersScreen() {
           disabled={busy || query.isPlaceholderData} onPress={() => { setNotice(""); setSelected(user); }}
           style={({ pressed }) => ({ width: cardWidth ?? "100%", opacity: pressed ? 0.7 : 1 })}
         >
-          <GlassSurface style={{ padding: 10, gap: 3, borderRadius: 14, minHeight: 132 }}>
+          <GlassSurface style={{ padding: 10, gap: 3, borderRadius: 12 }}>
             <AppText variant="label" numberOfLines={1}>{user.name}</AppText>
             <RoleBadge role={user.role} />
             <AppText variant="caption" muted numberOfLines={1}>{user.email}</AppText>
@@ -82,18 +85,19 @@ export default function AdminUsersScreen() {
       })}
     </View>
     <View style={{ flexDirection: "row", gap: 10 }}>
-      <AppButton disabled={page === 0 || busy} onPress={() => setPage(value => value - 1)}>{copyText("Назад")}</AppButton>
-      <AppButton disabled={(page + 1) * 25 >= (query.data?.total ?? 0) || busy} onPress={() => setPage(value => value + 1)}>{copyText("Далее")}</AppButton>
+      <AppButton variant="secondary" compact disabled={page === 0 || busy} onPress={() => setPage(value => value - 1)}>{copyText("Назад")}</AppButton>
+      <AppButton variant="secondary" compact disabled={(page + 1) * 25 >= (query.data?.total ?? 0) || busy} onPress={() => setPage(value => value + 1)}>{copyText("Далее")}</AppButton>
     </View>
 
-    <AppText variant="heading">{copyText("Опасная зона")}</AppText>
-    <AppText>{copyText("Массовое обнуление затронет все текущие доступные балансы выбранного типа. Резерв заявок на вывод и история начислений не удаляются.")}</AppText>
-    {(["money", "coins"] as const).map(kind => <AppButton key={kind} disabled={busy} onPress={() => {
+    <AdminDisclosure title={copyText("Массовые операции")}>
+<AppText>{copyText("Массовое обнуление затронет все текущие доступные балансы выбранного типа. Резерв заявок на вывод и история начислений не удаляются.")}</AppText>
+    {(["money", "coins"] as const).map(kind => <AppButton key={kind} variant="danger" compact disabled={busy} onPress={() => {
       setSaveError("");
       setReset(kind);
       setReason("");
       setConfirmation("");
     }}>{copyText("Обнулить ")}{copyContent(kind === "money" ? "деньги" : "coin")} {copyText(" у всех")}</AppButton>)}
+</AdminDisclosure>
     {selected ? <AdminUserEditor key={selected._id} user={selected} token={adminToken}
       onClose={() => setSelected(null)}
       onChanged={updated => {
@@ -112,7 +116,7 @@ export default function AdminUsersScreen() {
             {saveError ? <AppText accessibilityRole="alert" color={String(theme.danger)}>{copyContent(saveError)}</AppText> : null}
             <AppButton disabled={busy || reason.trim().length < 3 || confirmation !== `RESET ALL ${reset?.toUpperCase()}`}
               onPress={() => void resetBalances()}>{copyText("Подтвердить и сохранить")}</AppButton>
-            <AppButton disabled={busy} onPress={() => setReset(null)}>{copyText("Отмена")}</AppButton>
+            <AppButton variant="secondary" disabled={busy} onPress={() => setReset(null)}>{copyText("Отмена")}</AppButton>
           </View>
         </ScrollView>
       </View>

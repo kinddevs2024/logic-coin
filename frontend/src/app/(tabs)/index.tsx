@@ -1,6 +1,9 @@
+import {focusRef} from '@/components/petpal';
 import { LinearGradient } from "expo-linear-gradient";
+import { ProfileButton } from "@/components/account-controls";
+import {Pet, useStep, stepTo, tour, restore, owner} from '@/components/petpal';
 import { helpCenterContent } from "@/lib/help-center-content";
-import {Pet,useStep,stepTo} from '@/components/petpal';
+import { payoutReceiptCopy } from "@/lib/payout-receipt-copy";
 import { HomeActivityBlocks } from "@/components/home-activity-blocks";
 import { RaffleBanner } from "@/components/raffle-banner";
 import { useUiCopy } from "@/components/localized-native";
@@ -12,15 +15,13 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RankingPreview } from "@/components/ranking-preview";
 import Svg, { Circle } from "react-native-svg";
-import { Pressable, StyleSheet, View, ScrollView, Platform } from "react-native";
+import { Pressable, StyleSheet, View, ScrollView, Platform, type ViewStyle } from "react-native";
 
 import { AppFrame } from "@/components/app-frame";
 import { HomeDesktopAds } from "@/components/home-desktop-ads";
 import { AppButton } from "@/components/buttons";
-import { HomeBell } from "@/components/home-bell";
 import { FloatingHomeGift } from "@/components/floating-home-gift";
 import { AppText } from "@/components/app-text";
-import { Avatar } from "@/components/avatar";
 import { ChallengeCard } from "@/components/challenge-card";
 import { ChallengeEmptyState } from "@/components/challenge-empty-state";
 import { GlassSurface } from "@/components/glass-surface";
@@ -55,29 +56,51 @@ function ProgressDonut({ value, progress, color, accessibilityLabel }: { value: 
   );
 }
 
+const homeFadeDepth = 28;
+
 export default function HomeScreen() {
   const { copyText, copyContent } = useUiCopy();
   const theme = useAppTheme();
   const { t, language } = useTranslation();
   const router = useRouter();
   const { isDesktop } = useResponsiveLayout();
-  const jarTarget = useRef<View>(null);
-  const periodTarget=useRef<View>(null);
-  const step=useStep();
+  const isWeb = Platform.OS === "web";
+  const sideBySide = isWeb && isDesktop;
+  const mobileWeb = isWeb && !isDesktop;
+  const jarTarget = focusRef("pet-jar");
   const challengesTarget = useRef<View>(null);
-  const rankingTarget = useRef<View>(null);
+  const rankingTarget = focusRef("pet-open");
   const scrollRef = useRef<ScrollView>(null);
   const scrollY = useRef(0);
+  const petStep=useStep();
+  const lastTourStep=useRef(0);
+  useEffect(()=>{
+    const previous=lastTourStep.current;
+    lastTourStep.current=petStep;
+    if(Platform.OS==="web" || ![1,6,8,0].includes(petStep))return;
+    if(!petStep){
+      if(previous===6)scrollRef.current?.scrollTo({y:0,animated:false});
+      return;
+    }
+    const scroll=(month:boolean)=>{
+      if(petStep!==6){scrollRef.current?.scrollTo({y:0,animated:false});return}
+      if(month){scrollRef.current?.scrollToEnd({animated:false});return}
+      const scroll=scrollRef.current;
+      const item=focusRef('pet-week').current;
+      const content=(scroll as (ScrollView & {getInnerViewRef?:()=>View|null})|null)?.getInnerViewRef?.();
+      if(scroll && item && content)item.measureLayout(content,(_x,y)=>scroll.scrollTo({y:Math.max(0,y-105),animated:false}),()=>{});
+    };
+    const timings:Record<string,number[][]>=require("@/components/timing.json");
+    const timers=[100,480,1050].map(ms=>setTimeout(()=>scroll(false),ms));
+    if(petStep===6)timers.push(setTimeout(()=>scroll(true),Math.round((timings[language+'-6']?.at(-1)?.[0]??12000)*.48)));
+    return()=>timers.forEach(clearTimeout);
+  },[petStep,language]);
   const [tourActive, setTourActive] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [activityInfoOpen, setActivityInfoOpen] = useState<"week" | "month" | null>(null);
-  const inboxButton = useRef<View>(null);
   const [giftBounds, setGiftBounds] = useState<{ top: number; bottom: number; width: number }>();
-  const giftScene = useRef({ top: 0, height: 0 });
-  const [giftSceneVisible, setGiftSceneVisible] = useState(true);
-  const [inboxAnchor, setInboxAnchor] = useState<{ x: number; y: number; width: number; height: number }>();
   const [refreshing, setRefreshing] = useState(false);
   const queryClient = useQueryClient();
   const inboxToken = useAppStore(state => state.accessToken);
@@ -102,92 +125,120 @@ export default function HomeScreen() {
   const user = useAppStore((state) => state.user);
   const { today, pendingGameKey } = useChallenges();
 
-  return (<>
-    <AppFrame wide desktopNavigationInset fixedHeader={
+  const bank = (
+    <View ref={jarTarget} collapsable={false} pointerEvents="auto" testID="home-pinned-bank" onLayout={({ nativeEvent: { layout } }) => {
+      setGiftBounds({ top: layout.height * 0.08, bottom: layout.height * 0.82, width: layout.width });
+    }} style={[styles.hero, sideBySide && styles.heroDesktop]}>
+      <SavingsScene balance={balance} goal={goal} compact={!sideBySide} clipArtwork={mobileWeb}>
+        {!tourActive && <View style={styles.actions}>
+          <AppButton
+            variant="secondary"
+            icon="flash"
+            onPress={() => router.push("/challenges" as never)}
+            style={styles.action}
+          >
+            {copyContent(t("home.earn"))}
+          </AppButton>
+          <AppButton icon="wallet" onPress={() => router.push("/withdraw")} glow style={styles.action}>
+            {copyContent(t("home.withdraw"))}
+          </AppButton>
+        </View>}
+      </SavingsScene>
+      <View collapsable={false} pointerEvents={Platform.OS === "web" ? "none" : "box-none"} style={StyleSheet.absoluteFill}>
+        <FloatingHomeGift key="bank-attached-gift" active={!tourActive && !drawerOpen && !leaderboardOpen && !inboxOpen && !activityInfoOpen} bounds={giftBounds} />
+      </View>
+    </View>
+  );
+
+  const trackScroll = ({ nativeEvent }: import("react-native").NativeSyntheticEvent<import("react-native").NativeScrollEvent>) => {
+    scrollY.current = nativeEvent.contentOffset.y;
+  };
+
+  const header = (
       <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} testID="home-fixed-header" style={styles.header}>
         <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} style={styles.headerSide}>
-          <Pressable pointerEvents="auto" accessibilityRole="button" accessibilityLabel={copyText(t("tabs.profile"))} onPress={() => setDrawerOpen(true)}><Avatar userId={user.id} name={user.name} avatarUrl={user.avatarUrl} size={44} /></Pressable>
+          <ProfileButton onOpen={() => setDrawerOpen(true)} />
         </View>
-        <View pointerEvents="auto" ref={rankingTarget} collapsable={false}><RankingPreview metric="yesterday" onPress={() => setLeaderboardOpen(true)} /></View>
+        <View pointerEvents="auto" testID="pet-open" ref={rankingTarget} collapsable={false}><RankingPreview metric="yesterday" onPress={() => setLeaderboardOpen(true)} /></View>
         <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} style={[styles.headerSide, styles.headerSideEnd]}>
-          <View pointerEvents="auto" style={{flexDirection:"row",alignItems:"center",gap:4}}>
-          <Pressable accessibilityRole="button" accessibilityLabel={helpCenterContent[language].title} onPress={()=>router.push("/help-center" as never)}>
-          <LinearGradient testID="home-help" colors={["#5946de", "#9650f5", "#eb9cff"]}
+          <View pointerEvents="auto" style={styles.headerLinks}>
+            {([
+              { path: "/help-center", label: helpCenterContent[language].title, icon: "help-circle-outline" },
+              { path: "/receipts", label: payoutReceiptCopy[language].title, icon: "receipt-outline" },
+            ] as const).map(item => (
+              <Pressable key={item.path} accessibilityRole="button" accessibilityLabel={item.label}
+                onPress={() => router.push(item.path as never)}
+                style={({ pressed }) => [styles.headerLink, { opacity: pressed ? 0.75 : 1 }]}>
+                {item.path === "/help-center" ? (
+                  <LinearGradient testID="home-help" colors={["#5946de", "#9650f5", "#eb9cff"]}
                     start={{ x: 0, y: 0.8 }} end={{ x: 1, y: 0 }}
-                    style={[{width:42,height:42,borderRadius:21,alignItems:"center",justifyContent:"center"}, { overflow: "hidden", borderWidth: 1, borderColor: "#ffffff99" }]}>
+                    style={[styles.headerLinkSurface, { overflow: "hidden", borderWidth: 1, borderColor: "#ffffff99" }]}>
                     <Ionicons name="help" color="white" size={29} />
                     <Ionicons name="sparkles" color="white" size={11} style={{ position: "absolute", top: 5, right: 4 }} />
                     <Ionicons name="star" color="#ffe9af" size={7} style={{ position: "absolute", bottom: 8, left: 5 }} />
                     {[[7,12],[12,5],[34,25],[28,36],[9,21]].map(([x,y]) =>
                       <View key={x} style={{ position: "absolute", left:x, top:y, width:2, height:2, borderRadius:1, backgroundColor:"white" }} />)}
                   </LinearGradient>
-          </Pressable>
-          <View pointerEvents="auto" ref={inboxButton} collapsable={false}><HomeBell
-            onPress={() => {
-              inboxButton.current?.measureInWindow((x, y, width, height) => {
-                setInboxAnchor({ x, y, width, height });
-                setInboxOpen(true);
-              });
-            }}
-          /></View></View>
+                ) : <GlassSurface intensity={66} variant="strong" style={styles.headerLinkSurface}>
+                  <Ionicons name={item.icon} size={22} color={String(theme.text)} />
+                </GlassSurface>}
+              </Pressable>
+            ))}
+          </View>
         </View>
       </View>
-    } contentStyle={styles.content} scrollRef={scrollRef} scrollProps={{ scrollEnabled: !tourActive, scrollEventThrottle: 16, onScroll: ({ nativeEvent }) => {
-      scrollY.current = nativeEvent.contentOffset.y;
-      const scene = giftScene.current;
-      setGiftSceneVisible(nativeEvent.contentOffset.y < scene.top + scene.height * 0.82);
-    } }} onOpenProfile={() => setDrawerOpen(true)} onSwipeRefresh={() => void refreshHome()} swipesDisabled={tourActive || drawerOpen || leaderboardOpen || inboxOpen}>
+  );
+  return (<>
+    <AppFrame wide desktopNavigationInset clipOuterScroll={isWeb} fixedHeaderInFlow={isWeb}
+      fixedHeader={header} contentStyle={styles.content} scrollRef={scrollRef}
+      scrollProps={{
+        scrollEnabled: !tourActive, scrollEventThrottle: 16, onScroll: trackScroll,
+        ...(mobileWeb && { testID: "home-mobile-scroll", style: styles.webScrollFade, contentContainerStyle: styles.mobileScrollContent }),
+      }}
+      renderScrollContent={sideBySide ? (content, overlays) => (
+        <View style={[content, styles.desktopColumns]}>
+          {bank}
+          <ScrollView ref={scrollRef} role="main" testID="home-desktop-scroll"
+            style={[styles.desktopScroll, styles.webScrollFade]} contentContainerStyle={styles.desktopScrollContent}
+            showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+            scrollEnabled={!tourActive} scrollEventThrottle={16} onScroll={trackScroll}>
+            {refreshing ? <AppText accessibilityLiveRegion="polite" muted>{copyText("Обновляем…")}</AppText> : null}
+            {!tourActive ? <HomeDesktopAds position="top" /> : null}
+            <RaffleBanner />
+            <HomeActivityBlocks touring={tourActive} today={today} pendingGameKey={pendingGameKey} challengesTarget={challengesTarget} />
+            {!tourActive ? <HomeDesktopAds position="bottom" /> : null}
+          </ScrollView>
+          {overlays}
+        </View>
+      ) : undefined} onOpenProfile={() => setDrawerOpen(true)} onSwipeRefresh={() => void refreshHome()} swipesDisabled={tourActive || drawerOpen || leaderboardOpen || inboxOpen}>
 
 
+      {sideBySide ? null : <>
+      {!isWeb ? <View pointerEvents="none" style={styles.mobileScrollContent} /> : null}
+      {bank}
       {refreshing ? <AppText accessibilityLiveRegion="polite" muted>{copyText("Обновляем…")}</AppText> : null}
 
       {!tourActive ? <HomeDesktopAds position="top" /> : null}
-      <View onLayout={({ nativeEvent: { layout } }) => { giftScene.current.top = layout.y; }} style={[styles.dashboard, isDesktop && styles.dashboardDesktop, Platform.OS === "web" && isDesktop && { alignItems: "flex-start" }]}>
-        <View collapsable={false} onLayout={({ nativeEvent: { layout } }) => {
-          giftScene.current.height = layout.height;
-          setGiftBounds({ top: layout.height * 0.08, bottom: layout.height * 0.82, width: layout.width });
-        }} style={[styles.hero, isDesktop && styles.heroDesktop]}>
-          <SavingsScene jarRef={jarTarget} balance={balance} goal={goal}>
-            {!tourActive && <View style={styles.actions}>
-              <AppButton
-                variant="secondary"
-                icon="flash"
-                onPress={() => router.push("/challenges" as never)}
-                style={styles.action}
-              >
-                {copyContent(t("home.earn"))}
-              </AppButton>
-              <AppButton
-                icon="wallet"
-                onPress={() => router.push("/withdraw")}
-                glow
-                style={styles.action}
-              >
-                {copyContent(t("home.withdraw"))}
-              </AppButton>
-            </View>}
-          </SavingsScene>
-          <View collapsable={false} pointerEvents={Platform.OS === "web" ? "none" : "box-none"} style={StyleSheet.absoluteFill}>
-            <FloatingHomeGift key="bank-attached-gift" active={!tourActive && giftSceneVisible && !drawerOpen && !leaderboardOpen && !inboxOpen && !activityInfoOpen} bounds={giftBounds} />
-          </View>
-        </View>
+      <View style={styles.dashboard}>
 
         <RaffleBanner />
-        <View style={isDesktop ? { flex: 1, minWidth: 0 } : { width: "100%", marginTop: Platform.OS === "web" ? 18 : 0 }}><HomeActivityBlocks touring={tourActive} periodTarget={periodTarget} today={today} pendingGameKey={pendingGameKey} challengesTarget={challengesTarget} /></View>
+        <View style={{ width: "100%", marginTop: Platform.OS === "web" ? 18 : 0 }}><HomeActivityBlocks touring={tourActive} today={today} pendingGameKey={pendingGameKey} challengesTarget={challengesTarget} /></View>
       </View>
 
       {!tourActive ? <HomeDesktopAds position="bottom" /> : null}
 
-      <HomeTutorial jar={jarTarget} periods={periodTarget} scrollRef={scrollRef} onActiveChange={setTourActive} />
+      </>}
+      <HomeTutorial onActiveChange={setTourActive} />
       <ProfileDrawer
         visible={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         onSettings={() => router.push("/settings")}
         onInvite={() => router.push("/invite")}
+        onNotifications={() => setInboxOpen(true)}
       />
       {activityInfoOpen ? <MonthlyActivityInfo period={activityInfoOpen} onClose={() => setActivityInfoOpen(null)} /> : null}
-      {leaderboardOpen || step===2 ? <LeaderboardModal visible onClose={() => step===2?stepTo(1):setLeaderboardOpen(false)} /> : null}
-      {inboxOpen ? <NotificationInbox anchor={inboxAnchor} anchorRef={inboxButton} onClose={() => setInboxOpen(false)} /> : null}
+      {leaderboardOpen || (petStep===2||petStep===7) ? <LeaderboardModal visible onClose={() => (petStep===2||petStep===7) ? stepTo(1) : setLeaderboardOpen(false)} /> : null}
+      {inboxOpen ? <NotificationInbox onClose={() => setInboxOpen(false)} /> : null}
     </AppFrame>
   </>);
 }
@@ -206,6 +257,9 @@ const styles = StyleSheet.create({
   },
   headerSide: { flex: 1, alignItems: "flex-start" },
   headerSideEnd: { alignItems: "flex-end" },
+  headerLinks: { flexDirection: "row", gap: 6 },
+  headerLink: { width: 44, height: 44, borderRadius: 22 },
+  headerLinkSurface: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   actions: {
     flexDirection: "row",
     gap: 10,
@@ -214,9 +268,12 @@ const styles = StyleSheet.create({
   dashboard: {
     width: "100%",
   },
-  dashboardDesktop: {
+  desktopColumns: {
+    flex: 1,
+    minHeight: 0,
+    paddingBottom: 0,
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 28,
     paddingTop: 6,
   },
@@ -227,9 +284,19 @@ const styles = StyleSheet.create({
   rankingPill: { minHeight: 48, borderRadius: 24, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3 },
   rankingFaces: { minWidth: 54, flexDirection: "row", alignItems: "center", paddingLeft: 2 },
   rankingFace: { width: 28, height: 28, marginLeft: -10, borderRadius: 14, borderWidth: 2, borderColor: "rgba(255,255,255,0.92)", alignItems: "center", justifyContent: "center" },
+  mobileScrollContent: { paddingTop: homeFadeDepth },
+  desktopScroll: { flex: 1, minWidth: 0, alignSelf: "stretch", marginTop: -homeFadeDepth },
+  webScrollFade: {
+    ...({
+      overscrollBehaviorY: "contain",
+      maskImage: `linear-gradient(to bottom, transparent, black ${homeFadeDepth}px)`,
+    } as ViewStyle),
+  },
+  desktopScrollContent: { paddingTop: homeFadeDepth, paddingBottom: 48 },
   heroDesktop: {
     flex: 1,
     minWidth: 0,
+
   },
   action: {
     flex: 1,

@@ -1,4 +1,5 @@
 import { PlayerIncome } from "@/components/admin/player-income";
+import { AdminDisclosure } from "@/components/admin/admin-disclosure.web";
 import { AdminPressable as Pressable } from "@/components/admin/admin-primitives";
 import { useUiCopy , CopyTextInput as TextInput } from "@/components/localized-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -112,8 +113,7 @@ function BudgetContent({ budget }: { budget: Awaited<ReturnType<typeof adminApi.
         {chartDaily.length ? <AdminBarChart values={chartDaily.map((entry) => entry.adRevenueUnits)} labels={chartDaily.map((entry) => entry.dayKey.slice(8, 10))} color={String(theme.success)} /> : null}
       </GlassSurface>
 
-      <GlassSurface intensity={68} variant="strong" style={styles.tablePanel}>
-        <View style={styles.panelHeader}><AppText variant="heading">{copyText("Детализация")}</AppText><AppText variant="caption" muted>{copyContent(daily.length)} {copyText(" дней")}</AppText></View>
+      <AdminDisclosure title={copyText("Детализация по дням")}>
         <AdminDataState empty={daily.length === 0} emptyText="Операций за период нет" />
         {daily.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -134,7 +134,7 @@ function BudgetContent({ budget }: { budget: Awaited<ReturnType<typeof adminApi.
             </View>
           </ScrollView>
         ) : null}
-      </GlassSurface>
+      </AdminDisclosure>
 
       <Modal visible={adjusting} transparent animationType="fade" onRequestClose={() => setAdjusting(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setAdjusting(false)}>
@@ -174,8 +174,7 @@ const styles = StyleSheet.create({
   balanceHint: { fontSize: 10, lineHeight: 13, fontWeight: "800", marginTop: 3 },
   notice: { minHeight: 42, borderRadius: 15, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 8 },
   noticeText: { flex: 1 },
-  chartPanel: { borderRadius: 28, padding: 17 },
-  tablePanel: { borderRadius: 28, padding: 17, gap: 13 },
+  chartPanel: { borderRadius: 12, padding: 17 },
   panelHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   legend: { flexDirection: "row", alignItems: "center", gap: 6 },
   legendDot: { width: 9, height: 9, borderRadius: 5 },

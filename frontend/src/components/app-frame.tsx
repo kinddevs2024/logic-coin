@@ -13,7 +13,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { memo, useEffect, useRef, useState, type PropsWithChildren, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode, type RefObject } from "react";
 import Reanimated, {
   FadeInDown,
   ReduceMotion,
@@ -21,67 +21,21 @@ import Reanimated, {
 } from "react-native-reanimated";
 
 import { GlassBlurTargetContext } from "@/components/glass-blur-target";
-import { useNavigationBarScroll } from "@/components/navigation-blur-target";
 import { AndroidSoftGlow } from "@/components/android-soft-glow";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
 import { useDesktopTabWheel } from "@/hooks/use-desktop-tab-wheel";
 import { useTabSwipe } from "@/hooks/use-tab-swipe";
 
-const AmbientOrbs = memo(function AmbientOrbs() {
+function AmbientOrbs() {
   const theme = useAppTheme();
   const { isDesktop } = useResponsiveLayout();
-
-  if (theme.wallpaperUrl) return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-    <Image source={{uri:theme.wallpaperUrl}} resizeMode="cover" style={StyleSheet.absoluteFill}/>
-    <View style={[StyleSheet.absoluteFill,{backgroundColor:theme.mode === "dark" ? "rgba(0,0,0,0.52)" : "rgba(255,255,255,0.62)"}]}/>
-  </View>;
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <LinearGradient
-        colors={[
-          String(theme.backgroundStart),
-          String(theme.backgroundMiddle),
-          String(theme.backgroundEnd),
-        ]}
-        locations={[0, 0.55, 1]}
-        style={StyleSheet.absoluteFill}
-      />
-      {Platform.OS === "android" ? (
-        <>
-          <View style={[styles.orb, styles.orbTop, isDesktop && styles.orbTopDesktop]}>
-            <AndroidSoftGlow color={theme.orbOne} diameter={isDesktop ? 440 : 270} blurRadius={46} />
-          </View>
-          <View style={[styles.orb, styles.orbBottom, isDesktop && styles.orbBottomDesktop, styles.androidOrbBottom]}>
-            <AndroidSoftGlow color={theme.orbTwo} diameter={isDesktop ? 520 : 320} blurRadius={46} />
-          </View>
-          <View style={[styles.orb, styles.orbMiddle, isDesktop && styles.orbMiddleDesktop, styles.androidOrbMiddle]}>
-            <AndroidSoftGlow color={theme.glassHighlight} diameter={isDesktop ? 320 : 190} blurRadius={46} />
-          </View>
-        </>
-      ) : <DriftingOrbs isDesktop={isDesktop} />}
-      <LinearGradient
-        colors={[
-          theme.mode === "dark" ? "rgba(0,122,87,0.07)" : "rgba(255,255,255,0.5)",
-          theme.mode === "dark" ? "rgba(0,122,87,0.02)" : "rgba(255,255,255,0.02)",
-          theme.mode === "dark" ? "rgba(0,122,87,0)" : "rgba(0,122,87,0.08)",
-        ]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.sheen}
-      />
-    </View>
-  );
-});
-
-function DriftingOrbs({ isDesktop }: { isDesktop: boolean }) {
-  const theme = useAppTheme();
   const [drift] = useState(() => new Animated.Value(0));
   const reduceMotion = useReducedMotion();
   const isFocused = useIsFocused();
 
   useEffect(() => {
-    if (reduceMotion || !isFocused) {
+    if (Platform.OS === "android" || reduceMotion || !isFocused) {
       drift.stopAnimation();
       drift.setValue(0);
       return;
@@ -103,15 +57,29 @@ function DriftingOrbs({ isDesktop }: { isDesktop: boolean }) {
     animation.start();
     return () => animation.stop();
   }, [drift, isFocused, reduceMotion]);
+
+  if (theme.wallpaperUrl) return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <Image source={{uri:theme.wallpaperUrl}} resizeMode="cover" style={StyleSheet.absoluteFill}/>
+    <View style={[StyleSheet.absoluteFill,{backgroundColor:theme.mode === "dark" ? "rgba(0,0,0,0.52)" : "rgba(255,255,255,0.62)"}]}/>
+  </View>;
   return (
-    <>
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <LinearGradient
+        colors={[
+          String(theme.backgroundStart),
+          String(theme.backgroundMiddle),
+          String(theme.backgroundEnd),
+        ]}
+        locations={[0, 0.55, 1]}
+        style={StyleSheet.absoluteFill}
+      />
       <Animated.View
         style={[
           styles.orb,
           styles.orbTop,
           isDesktop && styles.orbTopDesktop,
           {
-            backgroundColor: theme.orbOne,
+            backgroundColor: Platform.OS === "android" ? "transparent" : theme.orbOne,
             transform: [
               {
                 translateY: drift.interpolate({
@@ -128,14 +96,16 @@ function DriftingOrbs({ isDesktop }: { isDesktop: boolean }) {
             ],
           },
         ]}
-      />
+      >
+        {Platform.OS === "android" ? <AndroidSoftGlow color={theme.orbOne} diameter={isDesktop ? 440 : 270} blurRadius={46} /> : null}
+      </Animated.View>
       <Animated.View
         style={[
           styles.orb,
           styles.orbBottom,
           isDesktop && styles.orbBottomDesktop,
           {
-            backgroundColor: theme.orbTwo,
+            backgroundColor: Platform.OS === "android" ? "transparent" : theme.orbTwo,
             transform: [
               {
                 translateY: drift.interpolate({
@@ -152,14 +122,16 @@ function DriftingOrbs({ isDesktop }: { isDesktop: boolean }) {
             ],
           },
         ]}
-      />
+      >
+        {Platform.OS === "android" ? <AndroidSoftGlow color={theme.orbTwo} diameter={isDesktop ? 520 : 320} blurRadius={46} /> : null}
+      </Animated.View>
       <Animated.View
         style={[
           styles.orb,
           styles.orbMiddle,
           isDesktop && styles.orbMiddleDesktop,
           {
-            backgroundColor: theme.glassHighlight,
+            backgroundColor: Platform.OS === "android" ? "transparent" : theme.glassHighlight,
             transform: [
               {
                 translateY: drift.interpolate({
@@ -176,18 +148,32 @@ function DriftingOrbs({ isDesktop }: { isDesktop: boolean }) {
             ],
           },
         ]}
+      >
+        {Platform.OS === "android" ? <AndroidSoftGlow color={theme.glassHighlight} diameter={isDesktop ? 320 : 190} blurRadius={46} /> : null}
+      </Animated.View>
+      <LinearGradient
+        colors={[
+          theme.mode === "dark" ? "rgba(0,122,87,0.07)" : "rgba(255,255,255,0.5)",
+          theme.mode === "dark" ? "rgba(0,122,87,0.02)" : "rgba(255,255,255,0.02)",
+          theme.mode === "dark" ? "rgba(0,122,87,0)" : "rgba(0,122,87,0.08)",
+        ]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.sheen}
       />
-    </>
+    </View>
   );
 }
 
 type AppFrameProps = PropsWithChildren<{
   scroll?: boolean;
   fixedHeader?: ReactNode;
+  fixedHeaderInFlow?: boolean;
+  clipOuterScroll?: boolean;
   contentStyle?: ViewStyle;
   scrollProps?: ScrollViewProps;
   scrollRef?: RefObject<ScrollView | null>;
-  renderScrollContent?: (contentContainerStyle: StyleProp<ViewStyle>) => ReactNode;
+  renderScrollContent?: ((contentContainerStyle: StyleProp<ViewStyle>, children: ReactNode) => ReactNode) | undefined;
   wide?: boolean;
   noPadding?: boolean;
   desktopNavigationInset?: boolean;
@@ -200,6 +186,8 @@ type AppFrameProps = PropsWithChildren<{
 export function AppFrame({
   children,
   fixedHeader,
+  fixedHeaderInFlow = false,
+  clipOuterScroll = false,
   scroll = true,
   contentStyle,
   scrollProps,
@@ -217,7 +205,6 @@ export function AppFrame({
   const wheelRootRef = useDesktopTabWheel({ disabled: swipesDisabled });
   const theme = useAppTheme();
   const { isDesktop, isTablet } = useResponsiveLayout();
-  const reportNavigationScroll = useNavigationBarScroll();
   const blurTarget = useRef<View | null>(null);
   const [fixedHeaderHeight, setFixedHeaderHeight] = useState(0);
   const content = [
@@ -246,31 +233,25 @@ export function AppFrame({
   // Only controls float over the scroll viewport. Empty space lets content and gestures through.
   const header = fixedHeader ? (
     <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} testID="app-fixed-header-layer" style={[
-      styles.fixedHeaderLayer,
-      desktopNavigationInset && isDesktop && { left: 130 },
+      fixedHeaderInFlow ? styles.fixedHeaderInFlow : styles.fixedHeaderLayer,
+      !fixedHeaderInFlow && desktopNavigationInset && isDesktop && { left: 130 },
     ]}>
-      <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} onLayout={event => setFixedHeaderHeight(event.nativeEvent.layout.height)}
+      <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} onLayout={fixedHeaderInFlow ? undefined : event => setFixedHeaderHeight(event.nativeEvent.layout.height)}
         style={[content, { paddingBottom: 0 }]}>
         {fixedHeader}
       </View>
     </View>
   ) : null;
-  const topFade = null;
-  const scrollContent = fixedHeader ? [content, { paddingTop: fixedHeaderHeight }] : content;
+  const scrollContent = fixedHeader && !fixedHeaderInFlow ? [content, { paddingTop: fixedHeaderHeight }] : content;
   // Virtualized screens own the scroll container while sharing the same insets,
   // background and swipe handlers. Never nest their list inside a ScrollView.
-  const body = renderScrollContent ? renderScrollContent(scrollContent) : scroll ? (
+  const body = renderScrollContent ? renderScrollContent(scrollContent, children) : scroll ? (
     <ScrollView
       {...scrollProps}
-      onScroll={reportNavigationScroll ? event => {
-        reportNavigationScroll(event.nativeEvent.contentOffset.y);
-        scrollProps?.onScroll?.(event);
-      } : scrollProps?.onScroll}
-      scrollEventThrottle={reportNavigationScroll ? scrollProps?.scrollEventThrottle ?? 48 : scrollProps?.scrollEventThrottle}
       ref={scrollRef}
       role="main"
-      style={styles.scroll}
-      contentContainerStyle={scrollContent}
+      style={[styles.scroll, scrollProps?.style]}
+      contentContainerStyle={[scrollContent, scrollProps?.contentContainerStyle]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
@@ -282,17 +263,20 @@ export function AppFrame({
     </View>
   );
 
+
   return (
     <SafeAreaView
       ref={wheelRootRef}
       {...swipeHandlers}
       style={[styles.safe, { backgroundColor: theme.background },
-        Platform.OS === "web" && !scroll ? ({ overflow: "clip" } as unknown as ViewStyle) : null]}
+        Platform.OS === "web" && (!scroll || clipOuterScroll) ? ({ overflow: "clip" } as unknown as ViewStyle) : null]}
       edges={["top", "left", "right"]}
     >
-      <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
-        <AmbientOrbs />
-      </BlurTargetView>
+      {Platform.OS === "android" ? <AmbientOrbs /> : (
+        <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
+          <AmbientOrbs />
+        </BlurTargetView>
+      )}
       <GlassBlurTargetContext.Provider value={blurTarget}>
         {Platform.OS === "web" || !animateEntrance ? (
           <View
@@ -303,9 +287,9 @@ export function AppFrame({
                 styles.animatedContentDesktopNavigation,
             ]}
           >
+            {fixedHeaderInFlow ? header : null}
             {body}
-            {Platform.OS !== "web" ? topFade : null}
-            {header}
+            {fixedHeaderInFlow ? null : header}
           </View>
         ) : (
           <Reanimated.View
@@ -317,9 +301,9 @@ export function AppFrame({
                 styles.animatedContentDesktopNavigation,
             ]}
           >
+            {fixedHeaderInFlow ? header : null}
             {body}
-            {topFade}
-            {header}
+            {fixedHeaderInFlow ? null : header}
           </Reanimated.View>
         )}
       </GlassBlurTargetContext.Provider>
@@ -336,6 +320,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   fixedHeaderLayer: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 20 },
+  fixedHeaderInFlow: { zIndex: 20 },
   animatedContent: {
     flex: 1,
   },
@@ -348,8 +333,6 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: Platform.OS === "web" ? 120 : 132,
   },
-  androidOrbBottom: { transform: [{ translateY: 12 }, { translateX: -10 }] },
-  androidOrbMiddle: { transform: [{ translateY: -16 }, { translateX: 18 }] },
   orb: {
     position: "absolute",
     borderRadius: 999,

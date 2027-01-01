@@ -1,3 +1,4 @@
+import { AdminDisclosure } from "@/components/admin/admin-disclosure.web";
 import { AdminPressable as Pressable } from "@/components/admin/admin-primitives";
 import { useUiCopy , CopyTextInput as TextInput } from "@/components/localized-native";
 import { useAppStore as localeStore } from "@/store/app-store";
@@ -15,7 +16,7 @@ import { GlassSurface } from "@/components/glass-surface";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
 import { adminApi, type AdminChallengeSelectionMode } from "@/lib/api";
-import { localDayKey } from "@/lib/date";
+import { dailyChallengeGameCount, localDayKey } from "@/lib/date";
 import { ManualPrizes } from "@/components/admin/manual-prizes";
 
 type Draft = {
@@ -74,6 +75,7 @@ export default function AdminChallengesScreen() {
     enabled: /^\d{4}-\d{2}-\d{2}$/.test(dayKey),
   });
   const challenge = challengeQuery.data?.challenge ?? null;
+  const requiredGames = challengeQuery.data?.requiredGameCount ?? dailyChallengeGameCount(dayKey);
   const serverDraft = challenge ? {
     selectionMode: challenge.selectionMode,
     selected: challenge.games.map((game) => game.key),
@@ -142,7 +144,7 @@ export default function AdminChallengesScreen() {
   const coinPrizes = draft.coins.split(",").map((value) => Number(value.trim()));
   const validCoinPrizes = coinPrizes.length === 6 && coinPrizes.every((value) => Number.isInteger(value) && value >= 0);
   const validMoney = draft.pool !== "" && Number.isSafeInteger(poolValue) && poolValue >= 0;
-  const validGames = draft.selectionMode === "random" || draft.selected.length === 6;
+  const validGames = draft.selectionMode === "random" || draft.selected.length === requiredGames;
   const canSave = /^\d{4}-\d{2}-\d{2}$/.test(dayKey) && validMoney && validGames && validAttempts && validCoinPrizes && !save.isPending;
 
   const updateNumber = (key: "minimum" | "maximum" | "pool", value: string) => {
@@ -153,7 +155,7 @@ export default function AdminChallengesScreen() {
     setDraft((current) => {
       const selected = current.selected.includes(key)
         ? current.selected.filter((item) => item !== key)
-        : current.selected.length < 6
+        : current.selected.length < requiredGames
           ? [...current.selected, key]
           : current.selected;
       return { ...current, selected };
@@ -167,7 +169,7 @@ export default function AdminChallengesScreen() {
       <View style={[styles.columns, isDesktop && styles.columnsDesktop]}>
         <GlassSurface intensity={68} variant="strong" style={[styles.panel, styles.historyPanel]}>
           <View style={styles.panelHeader}>
-            <View><AppText variant="heading">{copyText("История")}</AppText><AppText variant="caption" muted>{copyContent(range.from)} — {copyContent(range.to)}</AppText></View>
+            <View><AppText variant="heading">{copyText("История")}</AppText></View>
             <Pressable accessibilityRole="button" accessibilityLabel={copyText("Обновить историю")} onPress={() => void historyQuery.refetch()} style={({ pressed }) => [styles.iconButton, { backgroundColor: theme.primarySoft }, pressed && styles.pressed]}><Ionicons name="refresh" size={18} color={String(theme.primary)} /></Pressable>
           </View>
           <AdminDataState loading={historyQuery.isPending} error={historyQuery.error} empty={historyQuery.data?.challenges.length === 0} emptyText="Опубликованных и сохранённых дней пока нет" onRetry={() => void historyQuery.refetch()} />
@@ -212,7 +214,7 @@ export default function AdminChallengesScreen() {
 
               {draft.selectionMode === "manual" ? (
                 <View style={styles.field}>
-                  <View style={styles.fieldHeader}><AppText variant="caption" muted>{copyText("Ровно 6 игр")}</AppText><AppText variant="caption" color={String(draft.selected.length === 6 ? theme.success : theme.primary)}>{copyContent(draft.selected.length)}/6</AppText></View>
+                  <View style={styles.fieldHeader}><AppText variant="caption" muted>{copyText(requiredGames === 7 ? "Ровно 7 игр" : "Ровно 6 игр")}</AppText><AppText variant="caption" color={String(draft.selected.length === requiredGames ? theme.success : theme.primary)}>{copyContent(draft.selected.length)}/{requiredGames}</AppText></View>
                   <AdminDataState loading={gamesQuery.isPending} error={gamesQuery.error} empty={gamesQuery.data?.length === 0} emptyText="Игры не добавлены в каталог" onRetry={() => void gamesQuery.refetch()} />
                   <View style={styles.games}>
                     {(gamesQuery.data ?? []).filter((game) => game.enabled !== false && (game.challengeEnabled || game.key === "hangman")).map((game) => {
@@ -222,7 +224,7 @@ export default function AdminChallengesScreen() {
                   </View>
                 </View>
               ) : (
-                <View style={[styles.randomNote, { backgroundColor: theme.primarySoft }]}><Ionicons name="shuffle" size={21} color={String(theme.primary)} /><View style={styles.randomCopy}><AppText variant="label" color={String(theme.primary)}>{copyText("Шесть игр выберет сервер")}</AppText><AppText variant="caption" color={String(theme.textMuted)}>{copyText("Только активные игры, доступные для челленджа")}</AppText></View></View>
+                <View style={[styles.randomNote, { backgroundColor: theme.primarySoft }]}><Ionicons name="shuffle" size={21} color={String(theme.primary)} /><View style={styles.randomCopy}><AppText variant="label" color={String(theme.primary)}>{copyText("Сервер выберет игры автоматически")}</AppText><AppText variant="caption" color={String(theme.textMuted)}>{copyText("Только активные игры, доступные для челленджа")}</AppText></View></View>
               )}
 
               <View style={styles.moneyFields}>
@@ -230,12 +232,14 @@ export default function AdminChallengesScreen() {
                   <View key={key} style={styles.moneyField}><AppText variant="caption" muted>{copyContent(label)}</AppText><View style={[styles.numberWrap, { borderColor: theme.border, backgroundColor: theme.surfaceRaised }]}><TextInput keyboardType="number-pad" value={value} onChangeText={(next) => updateNumber(key, next)} placeholder={copyText("0")} placeholderTextColor={String(theme.textMuted)} style={[styles.numberInput, { color: theme.text }]} /><AppText variant="caption" muted>¢</AppText></View></View>
                 ))}
               </View>
+              <AdminDisclosure title={copyText("Награды и попытки")}>
               <View style={styles.moneyFields}>
                 <View style={styles.moneyField}><AppText variant="caption" muted>{copyText("Coin по местам (1–6, через запятую)")}</AppText><View style={[styles.numberWrap, { borderColor: theme.border, backgroundColor: theme.surfaceRaised }]}><TextInput keyboardType="numbers-and-punctuation" value={draft.coins} onChangeText={(value) => setDraft((current) => ({ ...current, coins: value }))} placeholder={copyText("100,50,25,10,5,1")} placeholderTextColor={String(theme.textMuted)} style={[styles.numberInput, { color: theme.text }]} /><AppText variant="caption" muted>{copyText("coin")}</AppText></View></View>
                 <View style={styles.moneyField}><AppText variant="caption" muted>{copyText("Повторных прохождений игры")}</AppText><View style={[styles.numberWrap, { borderColor: theme.border, backgroundColor: theme.surfaceRaised }]}><TextInput keyboardType="number-pad" value={draft.maxAttempts} onChangeText={(value) => setDraft((current) => ({ ...current, maxAttempts: value.replace(/[^0-9]/g, "") }))} placeholder={copyText("1")} placeholderTextColor={String(theme.textMuted)} style={[styles.numberInput, { color: theme.text }]} /><AppText variant="caption" muted>{copyText("раз")}</AppText></View></View>
                 <View style={styles.moneyField}><AppText variant="caption" muted>{copyText("Попыток внутри «1 Секунды»")}</AppText><View accessibilityLabel={copyText("В челлендже всегда семь попыток")} style={[styles.numberWrap, { borderColor: theme.border, backgroundColor: theme.surfaceRaised }]}><AppText style={[styles.numberInput, { color: theme.text }]}>7</AppText><AppText variant="caption" muted>{copyText("раз")}</AppText></View></View>
               </View>
               <AppText variant="caption" muted>{copyText("В автоматическом режиме денежные призы распределяются по рейтингу. В блоке «Призы участников» можно заменить этот расчёт ручными суммами. В обоих режимах выплаты ограничены фондом.")}</AppText>
+              </AdminDisclosure>
               {!validMoney && (draft.minimum || draft.maximum || draft.pool) ? <AppText variant="caption" color={String(theme.danger)}>{copyText("Фонд должен быть неотрицательной целой суммой в центах.")}</AppText> : null}
               {notice ? <View style={[styles.notice, { backgroundColor: notice.includes("не удалось") || notice.includes("cannot") ? `${String(theme.danger)}12` : `${String(theme.success)}12` }]}><Ionicons name="information-circle-outline" size={18} color={String(theme.textMuted)} /><AppText variant="caption" style={styles.noticeCopy}>{copyContent(notice)}</AppText></View> : null}
 
@@ -245,7 +249,7 @@ export default function AdminChallengesScreen() {
               </View>
               {challenge?.status === "published" ? <AppButton variant="ghost" icon="trophy-outline" disabled={hasUnsavedPrizes} loading={settle.isPending} onPress={() => setConfirmSettlement(true)} style={!isDesktop ? styles.actionMobile : undefined}>{copyText("Рассчитать итоги сейчас")}</AppButton> : null}
               {hasUnsavedPrizes ? <AppText muted>{copyText("Сначала сохраните или отмените изменения призов.")}</AppText> : null}
-              {challenge ? <ManualPrizes key={dayKey} dayKey={dayKey} onDirtyChange={setHasUnsavedPrizes} /> : null}
+              {challenge ? <AdminDisclosure title={copyText("Призы участников")}><ManualPrizes key={dayKey} dayKey={dayKey} onDirtyChange={setHasUnsavedPrizes} compact /></AdminDisclosure> : null}
               {confirmSettlement ? (
                 <View style={[styles.settlementConfirm, { backgroundColor: theme.primarySoft, borderColor: theme.border }]}>
                   <View style={styles.settlementCopy}><AppText variant="label">{copyText("Завершить челлендж?")}</AppText><AppText variant="caption" muted>{copyText("Рейтинг и сохранённые призы будут зафиксированы. Участники смогут забрать награды. Изменить суммы после расчёта нельзя.")}</AppText></View>

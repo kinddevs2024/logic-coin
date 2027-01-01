@@ -25,17 +25,17 @@ export function LoginEmailEntry({ value, onChange, onSubmit, valid, busy }: {
     <TextInput
       accessibilityLabel={authEntryCopy[language].email}
       value={value}
-      onChangeText={onChange}
+      onChangeText={(text) => { if (!busy) onChange(text); }}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       autoCapitalize="none"
       autoCorrect={false}
       autoComplete="username"
       keyboardType="default"
-      returnKeyType="go"
+      returnKeyType="next"
+      submitBehavior="submit"
       onSubmitEditing={submit}
-      editable={!busy}
-      placeholder={copyText(({ ru: "Почта / @никнейм", uz: "Email / @nikneym", en: "Email / @username" })[language])}
+      placeholder={copyText(({ ru: "Почта / никнейм", uz: "Email / nikneym", en: "Email / username" })[language])}
       placeholderTextColor={String(theme.textMuted)}
       style={[styles.input, { color: theme.text, paddingLeft: 48 }]}
     />

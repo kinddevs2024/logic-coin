@@ -1,14 +1,15 @@
 import { SharedPost } from "@/components/posts/shared-post";
+import { router } from "expo-router";
 import { MessagePressable } from "./message-pressable";
 import { MessageReactions } from "./system-message-reactions";
 import { RaffleWinnerSystemMessage } from "./raffle-winner-system-message";
 import { WithdrawalSystemMessage } from "./withdrawal-system-message";
 import { VideoPlayer } from "./video-player";
 import { isChatVideo } from "@/lib/chat-video";
-import Animated, { FadeIn, LinearTransition, ReduceMotion, ZoomIn, ZoomOut } from "react-native-reanimated";
+import Animated, { FadeIn, LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { memo } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { Linking, Platform, Pressable, type GestureResponderEvent, StyleSheet, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { AppText } from "@/components/app-text";
 import { LogoMark } from "@/components/logo";
@@ -29,17 +30,11 @@ import type { ChatAnchor } from "./chat-popover";
 const reactionLayout = LinearTransition.duration(220).reduceMotion(ReduceMotion.System);
 const reactionEntering = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 
-const checkEntering = ZoomIn.duration(140).withInitialValues({ transform: [{ scale: 0.66 }] }).reduceMotion(ReduceMotion.System);
-const checkExiting = ZoomOut.duration(110).reduceMotion(ReduceMotion.System);
-
 
 export const ChatBubble = memo(function ChatBubble({
   item,
   room,
   onActions,
-  onSelect,
-  selecting = false,
-  selected = false,
   onProfile,
   onPhoto,
   onListened,
@@ -53,9 +48,6 @@ export const ChatBubble = memo(function ChatBubble({
   item: ChatItem;
   room: ChatRoom;
   onActions: (item: ChatItem, anchor?: ChatAnchor) => void;
-  onSelect: (item: ChatItem) => void;
-  selecting?: boolean;
-  selected?: boolean;
   onProfile: (id: string) => void;
   onPhoto: (file: ChatFile) => void;
   onReplyPress?: (id: string) => void;
@@ -68,27 +60,26 @@ export const ChatBubble = memo(function ChatBubble({
 }) {
   const theme = useAppTheme(),
     c = useChatCopy();
-  const timeFormat = useAppStore(state => state.timeFormat);
   const selfName=useAppStore(state=>state.user.name);
-  if (item.system && !item.deleted) return (
-    <MessagePressable
-      nativeID={`chat-seq-${item.seq}`}
-      accessibilityRole="button"
-      accessibilityLabel={c.messageActions}
-      accessibilityState={selecting ? { selected } : undefined}
-      onActions={anchor => onActions(item, anchor)}
-      onSelect={() => onSelect(item)}
-      style={{ width: "100%", borderRadius: 16, backgroundColor: highlighted ? theme.primarySoft : undefined }}
-    >
-      <View pointerEvents={selecting ? "none" : "auto"}>
+  const timeFormat = useAppStore(state => state.timeFormat);
+  const openReactions = (e: GestureResponderEvent) => {
+    e.stopPropagation();
+    if (Platform.OS === "web" && window.getSelection()?.toString()) return;
+    onActions(item, {
+      x: e.nativeEvent.pageX - (Platform.OS === "web" ? window.scrollX : 0),
+      y: e.nativeEvent.pageY - (Platform.OS === "web" ? window.scrollY : 0),
+    });
+  };
+  if (item.system && !item.deleted) {
+    const props = { createdAt: item.createdAt, onProfile, onPress: openReactions, children: <MessageReactions item={item} /> };
+    return (
+      <View nativeID={`chat-seq-${item.seq}`} style={{ width: "100%", backgroundColor: highlighted ? theme.primarySoft : undefined, borderRadius: 16 }}>
         {item.system.kind === "raffle_winner"
-          ? <RaffleWinnerSystemMessage event={item.system} createdAt={item.createdAt} onProfile={onProfile}><MessageReactions item={item} /></RaffleWinnerSystemMessage>
-          : <WithdrawalSystemMessage event={item.system} createdAt={item.createdAt} onProfile={onProfile}><MessageReactions item={item} /></WithdrawalSystemMessage>}
-
+          ? <RaffleWinnerSystemMessage {...props} event={item.system} />
+          : <WithdrawalSystemMessage {...props} event={item.system} />}
       </View>
-      {selected ? <Animated.View pointerEvents="none" entering={checkEntering} exiting={checkExiting} style={styles.selectionMark}><Ionicons name="checkmark-circle" size={21} color={String(theme.primary)} /></Animated.View> : null}
-    </MessagePressable>
-  );
+    );
+  }
   // Older shares were stored as a standalone first-party URL.
   const postId = item.postId ?? (!item.deleted && !item.attachments.length
     ? /^https:\/\/logic-coin\.online\/posts\?post=([a-f0-9]{24})$/i.exec(item.text?.trim() ?? "")?.[1]
@@ -106,7 +97,7 @@ export const ChatBubble = memo(function ChatBubble({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${c.profile}: ${item.sender.name}`}
-          disabled={selecting || item.sender.isSupportTeam}
+          disabled={item.sender.isSupportTeam}
           onPress={(event) => {
             event.stopPropagation();
             onProfile(item.sender.id);
@@ -122,11 +113,9 @@ export const ChatBubble = memo(function ChatBubble({
       ) : null}
       <MessagePressable
         nativeID={`chat-seq-${item.seq}`}
-        accessibilityRole="button"
         accessibilityLabel={c.messageActions}
-        accessibilityState={selecting ? { selected } : undefined}
+        onPress={!item.pending && !item.deleted ? openReactions : undefined}
         onActions={anchor => onActions(item, anchor)}
-        onSelect={() => onSelect(item)}
         style={[
           styles.bubble,
           {
@@ -139,8 +128,7 @@ export const ChatBubble = memo(function ChatBubble({
           },
         ]}
       >
-        <View style={styles.bubbleContent} pointerEvents={selecting ? "none" : "auto"}>
-        {!item.own && (["group", "channel"].includes(room.kind) || item.sender.isSupportTeam) ? (
+        {!item.own && !postId && (["group", "channel"].includes(room.kind) || item.sender.isSupportTeam) ? (
           <Pressable disabled={item.sender.isSupportTeam}
             onPress={(event) => {
               event.stopPropagation();
@@ -210,7 +198,13 @@ export const ChatBubble = memo(function ChatBubble({
                 selectable
                 style={{ lineHeight: 22, flexShrink: 1, maxWidth: "100%" }}
               >
-                {splitChatLinks(item.text).map((part, index) => part.url ? <AppText key={index} accessibilityRole="link" color={String(theme.primary)} style={{textDecorationLine:"underline"}} onPress={event => {event.stopPropagation();const link=new URL(part.url!);const profile=/^\/player\/([a-f\d]{24})\/?$/i.exec(link.pathname);if(profile && ["logic-coin.online","www.logic-coin.online"].includes(link.hostname))onProfile(profile[1]!);else void Linking.openURL(part.url!).catch(() => {});}}>{part.text}</AppText> : part.text)}
+                {splitChatLinks(item.text).map((part, index) => part.url ? <AppText key={index} accessibilityRole="link" color={String(theme.primary)} style={{textDecorationLine:"underline"}} onPress={event => {event.stopPropagation();const link=new URL(part.url!);
+                  const post=link.searchParams.get("post");
+                  if(link.origin==="https://logic-coin.online"&&link.pathname==="/posts"&&post&&/^[a-f0-9]{24}$/i.test(post)){
+                    router.push({pathname:"/posts",params:{post}} as never);
+                    return;
+                  }
+                  const profile=/^\/player\/([a-f\d]{24})\/?$/i.exec(link.pathname);if(profile && ["logic-coin.online","www.logic-coin.online"].includes(link.hostname))onProfile(profile[1]!);else void Linking.openURL(part.url!).catch(() => {});}}>{part.text}</AppText> : part.text)}
                 {inlineTime ? <AppText variant="caption" color={String(theme.textMuted)} style={{fontSize:11,lineHeight:16}}>
                   {"   "}{time}{item.own ? "\u00a0" : ""}{item.own ? <Ionicons accessibilityLabel={room.peerReadSeq >= item.seq ? c.read : c.sent} name={room.peerReadSeq >= item.seq ? "checkmark-done" : "checkmark"} size={13} color={room.peerReadSeq >= item.seq ? theme.primary : theme.textMuted} /> : null}
                 </AppText> : null}
@@ -251,8 +245,6 @@ export const ChatBubble = memo(function ChatBubble({
         </View>
         </View> : null}
         {room.kind === "channel" && !item.deleted && onComments ? <Pressable accessibilityRole="button" accessibilityLabel={`${c.comments}: ${item.commentCount ?? 0}`} onPress={event => { event.stopPropagation(); onComments(); }} style={{borderTopWidth:1,borderTopColor:theme.border,marginTop:5,paddingTop:8,paddingBottom:3,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6}}><Ionicons name="chatbubble-outline" size={15} color={String(theme.primary)}/><AppText variant="caption" color={String(theme.primary)}>{c.comments} · {item.commentCount ?? 0}</AppText></Pressable> : null}
-        </View>
-        {selected ? <Animated.View pointerEvents="none" entering={checkEntering} exiting={checkExiting} style={styles.selectionMark}><Ionicons name="checkmark-circle" size={18} color={String(theme.primary)} /></Animated.View> : null}
       </MessagePressable>
     </Animated.View>
   );
@@ -267,9 +259,8 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
     borderRadius: 20,
     borderWidth: 1,
+    gap: 3,
   },
-  bubbleContent: { gap: 3 },
-  selectionMark: { position: "absolute", top: 3, right: -7 },
   quote: { borderLeftWidth: 3, borderRadius: 6, overflow: "hidden", paddingLeft: 9, paddingRight: 8, paddingVertical: 5, gap: 2 },
   file: {
     flexDirection: "row",
@@ -286,6 +277,4 @@ const styles = StyleSheet.create({
     marginLeft: "auto",
   },
   footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: 8, rowGap: 4 },
-  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 5, flexShrink: 1 },
-  reaction: { flexDirection: "row", alignItems: "center", gap: 3, borderRadius: 14, paddingHorizontal: 5, paddingVertical: 2 },
 });

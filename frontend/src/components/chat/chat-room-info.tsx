@@ -20,6 +20,7 @@ import { MIGRATED_APP_ORIGIN } from "@/lib/server-migration";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { MotionPressable } from "@/components/motion-pressable";
 import { ChatAction, ChatSheet } from "./chat-sheet";
+import { canDeleteChat, ChatDeleteConfirm, useChatDeleteCopy } from "./chat-delete";
 export function ChatRoomInfo({
   room,
   token,
@@ -34,6 +35,8 @@ export function ChatRoomInfo({
   onLeave: () => void;
 }) {
   const theme = useAppTheme();
+  const deleteCopy = useChatDeleteCopy();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [title, setTitle] = useState(room.title),
     [description, setDescription] = useState(room.description);
   const [editor, setEditor] = useState<"name" | "description" | "roomUsername" | "roomType" | null>(null);
@@ -108,6 +111,8 @@ export function ChatRoomInfo({
       <Ionicons name="chevron-forward" size={17} color={String(theme.textMuted)} />
     </Pressable>;
   }
+  if (confirmDelete && canDeleteChat(room)) return <ChatDeleteConfirm room={room} token={token}
+    onClose={() => setConfirmDelete(false)} onDeleted={() => { onClose(); onLeave(); }} />;
   if (editor) return <ChatSheet key={`editor:${editor}`} title={c[editor]} onClose={() => setEditor(null)} onEscape={onClose}>
     {editor === "roomType" ? <View style={{ gap: 4 }}>
       {(["public", "invite"] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: visibility === value }}
@@ -458,6 +463,8 @@ export function ChatRoomInfo({
           }}
         />
       ) : null}
+      {canDeleteChat(room) ? <ChatAction title={deleteCopy.title} danger icon="trash-outline"
+        disabled={busy} onPress={() => setConfirmDelete(true)} /> : null}
       {error ? <AppText accessibilityRole="alert">{error}</AppText> : null}
     </ChatSheet>
   );

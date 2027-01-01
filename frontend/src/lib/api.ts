@@ -93,7 +93,7 @@ export async function request<T>(
   const headers = new Headers(fetchOptions.headers);
   headers.set("Accept", "application/json");
   headers.set("X-Appearance-Version", "2");
-  headers.set("X-Auth-Flow-Version", "3");
+  if (!headers.has("X-Auth-Flow-Version")) headers.set("X-Auth-Flow-Version", "3");
   headers.set("Accept-Language", useAppStore.getState().language ?? "uz");
   const telegramInitData = Platform.OS === "web" && /^\/challenges(?:\/|$)/.test(path) ? telegramChallengeInitData() : undefined;
   if (telegramInitData) headers.set("X-Telegram-Init-Data", telegramInitData);
@@ -368,7 +368,7 @@ export const authApi = {
       expiresInSeconds: number;
     }>("/auth/telegram/start", { method: "POST", body: JSON.stringify({ deviceId, ...(referralCode ? { referralCode } : {}) }) });
   },
-  async telegramStatus(input: { flowId: string; pollToken: string }) {
+  async telegramStatus(input: { flowId: string; pollToken: string }, passwordless = false) {
     const deviceId = await getDeviceId();
     return request<
       | { status: "pending" }
@@ -376,6 +376,7 @@ export const authApi = {
       | ({ status: "complete" } & AuthResult)
     >("/auth/telegram/status", {
       method: "POST",
+      ...(passwordless ? { headers: { "X-Auth-Flow-Version": "1" } } : {}),
       body: JSON.stringify({ ...input, deviceId }),
     });
   },
@@ -781,6 +782,9 @@ export type AdminOverview = {
   activePlayers: number;
   challengeParticipants: number;
   completedAttempts: number;
+  completedAllGames: number;
+  completedAllGames5Days: number;
+  activePlayers7Days: number;
   coinsIssued: number;
   moneyIssuedUnits: number;
   moneyIssuedBySource?: {
@@ -856,11 +860,12 @@ export type AdminPrizePlan = {
 
 export type AdminWithdrawal = {
   id: string; user: { id: string; name: string; email: string | null; referralCode: string | null };
-  cardNumber?: string | null;
+  cardNumber?: string | null; // Older server builds may still send this field.
+  hasCardDetails?: boolean;
   cardBrand?: string | null; cardLast4?: string | null;
   amountCents: number; status: string; method: string; accountLabel: string | null; cardHolder: string | null;
   requestedAt: string; processedAt: string | null; reviewVersion: number; reviewNote: string | null;
-  paymentReference: string | null; reviewedAt: string | null;
+  paymentReference: string | null; hasPaymentScreenshot?: boolean; reviewedAt: string | null;
   reviewHistory: { action: string; adminId: string; at: string; note: string | null; paymentReference: string | null }[];
 };
 export type AdminWithdrawalPage = { withdrawals: AdminWithdrawal[]; nextCursor: string | null; summary: { status: string; count: number; amountCents: number }[] };
@@ -876,7 +881,10 @@ export const ownerApi = {
   const params = new URLSearchParams({ limit: "20", ...(input.status ? { status: input.status } : {}), ...(input.before ? { before: input.before } : {}) });
   return request<AdminWithdrawalPage>(`/owner/withdrawal-requests?${params}`, { token });
  },
- reviewWithdrawal(id: string, input: { action: "approve" | "reject" | "mark_paid"; expectedVersion: number; note?: string; paymentReference?: string; paymentConfirmed?: boolean }, token: string) {
+  withdrawalFunding(id: string, token: string) {
+    return request<WithdrawalFundingData>(`/owner/withdrawal-requests/${encodeURIComponent(id)}/funding`, { token });
+  },
+ reviewWithdrawal(id: string, input: { action: "approve" | "reject" | "mark_paid"; expectedVersion: number; note?: string; paymentReference?: string; paymentConfirmed?: boolean; paymentScreenshot?: string }, token: string) {
   return request<{ id: string; status: string }>(`/owner/withdrawal-requests/${encodeURIComponent(id)}/review`, { method: "POST", token, body: JSON.stringify(input) });
  },
 };
@@ -903,7 +911,7 @@ export const adminApi = {
  },
  setChatRestriction(id: string, restricted: boolean, reason: string, token: string) {
   return request<{ restricted: boolean; reason: string | null }>(`/admin/users/${encodeURIComponent(id)}/chat-restriction`, {
-   method: "PATCH", token, body: JSON.stringify({ restricted, reason }),
+    method: "PATCH", token, body: JSON.stringify({ restricted, reason }),
   });
  },
  deleteUser(id:string,reason:string,token:string){return request<{deleted:boolean;pendingMedia:number}>(`/admin/users/${encodeURIComponent(id)}`,{method:'DELETE',token,body:JSON.stringify({reason,confirmation:'DELETE'})});},
@@ -921,7 +929,10 @@ export const adminApi = {
     const params = new URLSearchParams({ limit: "20", ...(input.status ? { status: input.status } : {}), ...(input.before ? { before: input.before } : {}) });
     return request<AdminWithdrawalPage>(`/admin/withdrawals?${params}`, { token });
   },
-  reviewWithdrawal(id: string, input: { action: "approve" | "reject" | "mark_paid"; expectedVersion: number; note?: string; paymentReference?: string; paymentConfirmed?: boolean }, token: string) {
+  withdrawalFunding(id: string, token: string) {
+    return request<WithdrawalFundingData>(`/admin/withdrawals/${encodeURIComponent(id)}/funding`, { token });
+  },
+  reviewWithdrawal(id: string, input: { action: "approve" | "reject" | "mark_paid"; expectedVersion: number; note?: string; paymentReference?: string; paymentConfirmed?: boolean; paymentScreenshot?: string }, token: string) {
     return request<{ id: string; status: string }>(`/admin/withdrawals/${encodeURIComponent(id)}/review`, { method: "POST", token, body: JSON.stringify(input) });
   },
   challengePrizes(dayKey: string, token: string) {
@@ -957,7 +968,7 @@ export const adminApi = {
     );
   },
   challenge(dayKey: string, token: string) {
-    return request<{ challenge: AdminChallenge | null }>(
+    return request<{ challenge: AdminChallenge | null; requiredGameCount?: number }>(
       `/admin/daily-challenges/${encodeURIComponent(dayKey)}`,
       { token },
     );
@@ -997,10 +1008,9 @@ export const adminApi = {
   settle(dayKey: string, token: string) {
     return request<{ settlement: AdminSettlement; alreadySettled: boolean }>(`/admin/daily-challenges/${encodeURIComponent(dayKey)}/settle`, { method: "POST", token });
   },
-  overview(dayKey: string, token: string) {
-    return request<AdminOverview>(`/admin/overview?dayKey=${encodeURIComponent(dayKey)}`, {
-      token,
-    });
+  overview(dayKey: string | undefined, token: string, signal?: AbortSignal) {
+    const query = dayKey === undefined ? "" : `?dayKey=${encodeURIComponent(dayKey)}`;
+    return request<AdminOverview>(`/admin/overview${query}`, { token, signal });
   },
   budget(days: number, token: string) {
     return request<AdminBudget>(`/admin/budget?days=${encodeURIComponent(String(days))}`, {
@@ -1060,14 +1070,14 @@ export const inboxApi = {
     return request<{ acknowledged: boolean }>(`/notifications/raffle-win/${encodeURIComponent(id)}/ack`, { method: "POST", token });
   },
   unreadCount(token: string) {
-    return request<{ count: number }>("/notifications/unread-count", { token });
+    return request<{ count: number }>(Platform.OS === "web" ? "/notifications/unread-count?webReceipts=1" : "/notifications/unread-count", { token });
   },
   list(token: string, all: boolean, cursor: { date: string; id: string } | null) {
-    const query = new URLSearchParams({ all: String(all), ...(cursor ?? {}) });
+    const query = new URLSearchParams({ all: String(all), ...(cursor ?? {}), ...(Platform.OS === "web" ? { webReceipts: "1" } : {}) });
     return request<{ items: InboxNotification[]; next: { date: string; id: string } | null }>(`/notifications?${query}`, { token });
   },
   read(token: string, ids: string[]) {
-    return request<{ marked: number }>("/notifications/read", { method: "POST", token, body: JSON.stringify({ ids }) });
+    return request<{ marked: number }>(Platform.OS === "web" ? "/notifications/read?webReceipts=1" : "/notifications/read", { method: "POST", token, body: JSON.stringify({ ids }) });
   },
   readAll(token: string) {
     return request<{ readThrough: string }>("/notifications/read-all", { method: "POST", token, body: JSON.stringify({}) });
@@ -1169,10 +1179,8 @@ export const withdrawalsApi = {
       agreementAccepted: true;
     },
     token: string,
+    idempotencyKey: string,
   ) {
-    const idempotencyKey = `withdraw-${Date.now()}-${Math.random()
-      .toString(36)
-      .slice(2, 12)}`;
     return request<{
       sandbox: true;
       withdrawal: Withdrawal;
@@ -1318,3 +1326,22 @@ export const gameProgressApi = {
 };
 
 export { API_URL, request as authenticatedRequest };
+
+
+export type WithdrawalFundingData = {
+  reserve: { matches: boolean } | null;
+  unexplainedCents: number;
+  sources: {
+    ledgerId: string;
+    source: string;
+    date: string;
+    totalCents: number;
+    allocatedCents: number;
+    challengeDay: string | null;
+    rank: number | null;
+    referralLevel: number | null;
+    referralPercent: number | null;
+    raffleId: string | null;
+    roundId: string | null;
+  }[];
+};

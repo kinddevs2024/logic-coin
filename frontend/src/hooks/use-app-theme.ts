@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 import type { ThemeTokens } from "@/constants/theme";
-import { useColorScheme } from "react-native";
+import { useColorScheme } from "./use-system-scheme";
 
 import { themes } from "@/constants/theme";
 import { appearanceTheme } from "@/lib/appearance-theme";

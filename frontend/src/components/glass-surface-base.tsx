@@ -57,6 +57,25 @@ export function GlassSurface({
         ? flattenedStyle.borderBottomLeftRadius
         : defaultRadius,
   };
+  if (Platform.OS === "android") {
+    return (
+      <View
+        {...viewProps}
+        style={[
+          styles.surface,
+          {
+            backgroundColor: variant === "strong" ? theme.surfaceRaised : theme.surface,
+            borderColor: theme.glassBorder,
+            elevation: variant === "strong" ? 2 : 0,
+          },
+          style,
+          corners,
+        ]}
+      >
+        {children}
+      </View>
+    );
+  }
   const fill =
     variant === "soft"
       ? theme.glassFill
@@ -70,20 +89,18 @@ export function GlassSurface({
       style={[
         styles.surface,
         {
-          // Without native blur, Android must not composite a translucent
-          // elevated background independently behind each flattened child.
-          // An opaque tinted base keeps the whole card one continuous surface.
-          backgroundColor: Platform.OS === "android"
-            ? variant === "strong" ? theme.surfaceRaised : theme.surface
-            : fill,
+          backgroundColor: fill,
           borderColor: theme.glassBorder,
           shadowColor: theme.glassShadow,
           ...(dark ? { shadowOpacity: 0.18, elevation: 3 } : {}),
         },
         Platform.OS === "web"
           ? ({
-              backdropFilter: `blur(${Math.max(12, intensity / 2)}px) saturate(138%)`,
-              WebkitBackdropFilter: `blur(${Math.max(12, intensity / 2)}px) saturate(138%)`,
+              boxShadow: dark
+                ? "inset 0 1px 1px #ffffff26, inset 0 -1px 1px #00000024"
+                : "inset 0 1.2px 1.5px #ffffffdb, inset 0 -1px 1px #24493712",
+              backdropFilter: `blur(${Math.max(12, intensity / 2)}px) saturate(154%)`,
+              WebkitBackdropFilter: `blur(${Math.max(12, intensity / 2)}px) saturate(154%)`,
             } as unknown as ViewStyle)
           : null,
         style,
@@ -110,7 +127,7 @@ export function GlassSurface({
         style={[
           styles.rim,
           {
-            borderTopColor: theme.glassHighlight,
+            borderTopColor: dark ? "rgba(255,255,255,.26)" : "rgba(255,255,255,.85)",
             borderLeftColor: theme.glassHighlight,
             borderRightColor: dark ? "rgba(162,212,180,0.06)" : "rgba(255,255,238,0.18)",
             borderBottomColor: dark ? "rgba(162,212,180,0.04)" : "rgba(50,111,80,0.12)",

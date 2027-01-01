@@ -115,6 +115,7 @@ export default function PlayerProfileScreen() {
         >
           <Avatar userId={p.id} name={p.name} avatarUrl={p.avatarUrl} size={100} />
           <AppText variant="title">{p.name}</AppText>
+          {p.platformRole === "admin" ? <AppText variant="label">Administrator</AppText> : null}
           {p.username ? (
             <AppText color={String(theme.primary)}>@{p.username}</AppText>
           ) : null}

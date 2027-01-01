@@ -1,7 +1,10 @@
 import type { ComponentProps } from "react";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+import type { ImageSourcePropType } from "react-native";
 
 import type { GameId } from "./progress-store";
+import { LIGHT_SEQUENCE_THEMES } from "./light-sequence/themes";
+import type { Language } from "@/types";
 
 export type GameCosmetic = {
   id: string;
@@ -10,9 +13,21 @@ export type GameCosmetic = {
   icon: ComponentProps<typeof MaterialCommunityIcons>["name"];
   primary: string;
   secondary: string;
+  names?: Record<Language, string>;
+  preview?: ImageSourcePropType;
 };
 
 export const GAME_COSMETICS: Partial<Record<GameId, GameCosmetic[]>> = {
+  "light-sequence": Object.entries(LIGHT_SEQUENCE_THEMES).map(([id, theme]) => ({
+    id,
+    name: theme.name.ru,
+    names: theme.name,
+    preview: theme.board,
+    price: 0,
+    icon: theme.icon,
+    primary: theme.accent,
+    secondary: theme.panel[2],
+  })),
   tetris: [
     { id: "classic", name: "Классика", price: 0, icon: "view-grid", primary: "#0EA5E9", secondary: "#7DD3FC" },
     { id: "arcade", name: "Аркада", price: 90, icon: "gamepad-variant", primary: "#8B5CF6", secondary: "#F472B6" },

@@ -1,3 +1,4 @@
+import { liveUpdatesConnected } from "@/lib/challenge-live-updates";
 import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
 import { AppState, Modal, Platform } from "react-native";
 import { usePathname } from "expo-router";
@@ -24,7 +25,10 @@ export function RaffleProvider({ children }: PropsWithChildren) {
     let active = true, inFlight = false;
     const visible = () => AppState.currentState === "active" && (Platform.OS !== "web" || document.visibilityState === "visible");
     const receive = (value: RaffleState) => { if (!active) return; offset.current = Date.parse(value.serverNow) - Date.now(); setState(value); setLastUpdate(Date.parse(value.serverNow)); };
-    const unsubscribe = subscribeToChallengeUpdates(token, message => { if (visible() && message.raffle) receive(message.raffle); });
+    const unsubscribe = subscribeToChallengeUpdates(token, message => {
+      if (visible() && message.raffle) receive(message.raffle);
+      if (message.connected && visible()) refresh();
+    });
     const heartbeat = async (online = visible()) => {
       if (inFlight) return; inFlight = true;
       try { const result = await liveCommand<{ eligibleDays: number }>(token, "rafflePresence", { online }); if (active) setEligibleDays(result.eligibleDays); }
@@ -33,14 +37,21 @@ export function RaffleProvider({ children }: PropsWithChildren) {
     };
     const refresh = () => { if (visible()) void liveCommand<RaffleState>(token, "raffleState").then(receive).catch(() => raffleApi.state(token).then(receive).catch(() => {})); };
     void heartbeat(); refresh();
-    const presenceTimer = setInterval(() => void heartbeat(), 10000);
-    const fallbackTimer = setInterval(refresh, 20000);
+    let elapsed = 0;
+    const presenceTimer = setInterval(() => { if (visible()) void heartbeat(); }, 10_000);
+    const fallbackTimer = setInterval(() => {
+      elapsed += 20_000;
+      if (!liveUpdatesConnected(token) || elapsed >= 60_000) {
+        elapsed = 0;
+        refresh();
+      }
+    }, 20_000);
     const subscription = AppState.addEventListener("change", value => { void heartbeat(value === "active"); if (value === "active") refresh(); });
     const visibility = () => { void heartbeat(); if (visible()) refresh(); };
     if (Platform.OS === "web") document.addEventListener("visibilitychange", visibility);
     return () => { active = false; unsubscribe(); clearInterval(presenceTimer); clearInterval(fallbackTimer); subscription.remove(); if (Platform.OS === "web") document.removeEventListener("visibilitychange", visibility); void raffleApi.presence(token, false).catch(() => {}); };
   }, [token]);
-  const intervalMs = token && state?.event ? 200 : 1000;
+  const intervalMs = token && state?.event && (pathname === "/raffle" || state.event.locked) ? 200 : 1_000;
   useEffect(() => { const timer = setInterval(() => setNow(Date.now() + offset.current), intervalMs); return () => clearInterval(timer); }, [intervalMs]);
   const connected = now - lastUpdate < 90000;
   const event = token ? state?.event : null;

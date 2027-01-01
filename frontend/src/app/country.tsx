@@ -3,7 +3,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMutation } from "@tanstack/react-query";
 import { Redirect, useRouter } from "expo-router";
 import { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 
 
 import { AppFrame } from "@/components/app-frame";
@@ -39,8 +39,22 @@ export default function CountryScreen() {
   const [countryCode, setCountryCode] = useState("");
   const [countryQuery, setCountryQuery] = useState("");
   const listRef = useRef<FlatList<CountryOption>>(null);
+  const listMetrics = useRef({ offset: 0, height: 0, contentHeight: 0 });
+  const [fadeTop, setFadeTop] = useState(false);
+  const [fadeBottom, setFadeBottom] = useState(false);
   const countryIndex = useMemo(() => countrySearchIndex(language), [language]);
   const filteredCountries = useMemo(() => searchCountries(countryIndex, countryQuery), [countryIndex, countryQuery]);
+  const updateListEdges = (metrics: Partial<typeof listMetrics.current>) => {
+    Object.assign(listMetrics.current, metrics);
+    const { offset, height, contentHeight } = listMetrics.current;
+    const maxOffset = Math.max(0, contentHeight - height);
+    const position = Math.max(0, Math.min(offset, maxOffset));
+    setFadeTop(height > 0 && position > 1);
+    setFadeBottom(height > 0 && maxOffset - position > 1);
+  };
+  const listMask = fadeTop || fadeBottom
+    ? `linear-gradient(to bottom, ${fadeTop ? "transparent" : "black"} 0, black 16px, black calc(100% - 16px), ${fadeBottom ? "transparent" : "black"} 100%)`
+    : undefined;
 
   const saveCountry = useMutation({
     mutationFn: async () => {
@@ -79,6 +93,7 @@ export default function CountryScreen() {
             onChangeText={(value) => {
               setCountryQuery(value);
               listRef.current?.scrollToOffset({ offset: 0, animated: false });
+              if (Platform.OS === "web") updateListEdges({ offset: 0 });
             }}
             autoCapitalize="words"
             placeholder={copyText(t("country.search"))}
@@ -88,7 +103,16 @@ export default function CountryScreen() {
           <FlatList
             ref={listRef}
             testID="country-list"
-            style={styles.countryList}
+            style={[styles.countryList, Platform.OS === "web" && {
+              maskImage: listMask,
+              WebkitMaskImage: listMask,
+            } as ViewStyle]}
+            showsVerticalScrollIndicator={false}
+            fadingEdgeLength={Platform.OS === "android" ? 16 : undefined}
+            onLayout={Platform.OS === "web" ? (event) => updateListEdges({ height: event.nativeEvent.layout.height }) : undefined}
+            onContentSizeChange={Platform.OS === "web" ? (_, contentHeight) => updateListEdges({ contentHeight }) : undefined}
+            onScroll={Platform.OS === "web" ? (event) => updateListEdges({ offset: event.nativeEvent.contentOffset.y }) : undefined}
+            scrollEventThrottle={32}
             data={filteredCountries}
             keyExtractor={(item) => item.code}
             initialNumToRender={10}

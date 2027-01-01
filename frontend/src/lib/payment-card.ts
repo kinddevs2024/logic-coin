@@ -1,4 +1,4 @@
-export type PaymentCardBrand = "visa" | "mastercard" | "uzcard" | "humo" | "other";
+export type PaymentCardBrand = "visa" | "mastercard" | "uzcard" | "humo" | "unionpay" | "other";
 
 export function digitsOnly(value: string) {
   return value.replace(/\D/g, "");
@@ -15,9 +15,10 @@ export function formatExpiration(value: string) {
 
 export function detectCardBrand(value: string): PaymentCardBrand {
   const digits = digitsOnly(value);
-  if (/^8600/.test(digits)) return "uzcard";
+  if (/^(?:8600|5614)/.test(digits)) return "uzcard";
   if (/^9860/.test(digits)) return "humo";
   if (/^4/.test(digits)) return "visa";
+  if (/^62/.test(digits)) return "unionpay";
   const prefix = Number(digits.slice(0, 4));
   if (/^5[1-5]/.test(digits) || (digits.length >= 4 && prefix >= 2221 && prefix <= 2720)) return "mastercard";
   return "other";
@@ -50,7 +51,8 @@ export function payoutCardDetails(card: {
   return {
     ...(card.number ? { number: digitsOnly(card.number) } : {}),
     ...(card.savedWithdrawalId ? { savedWithdrawalId: card.savedWithdrawalId } : {}),
-    brand: card.brand,
+    // The current payout endpoint uses its existing generic code for UnionPay.
+    brand: card.brand === "unionpay" ? ("other" as const) : card.brand,
     last4: card.last4,
   };
 }

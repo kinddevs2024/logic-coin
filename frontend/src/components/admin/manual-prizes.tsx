@@ -19,7 +19,7 @@ function cents(value: string) {
 }
 const money = (units: number) => `$${(units / 100).toFixed(2)}`;
 
-export function ManualPrizes({ dayKey, onDirtyChange }: { dayKey: string; onDirtyChange: (dirty: boolean) => void }) {
+export function ManualPrizes({ dayKey, onDirtyChange, compact = false }: { dayKey: string; onDirtyChange: (dirty: boolean) => void; compact?: boolean }) {
   const { copyText, copyContent, formatCopy } = useUiCopy();
   const theme = useAppTheme();
   const { adminToken } = useAdminSession();
@@ -51,7 +51,7 @@ export function ManualPrizes({ dayKey, onDirtyChange }: { dayKey: string; onDirt
   });
   const rows = (data?.participants ?? []).filter(row => `${row.name} ${row.userId} ${row.rank}`.toLowerCase().includes(search.toLowerCase()));
   return <View style={[styles.panel, { borderColor: theme.border }]}>
-    <AppText variant="heading">{copyText("Призы участников")}</AppText>
+    {compact ? null : <AppText variant="heading">{copyText("Призы участников")}</AppText>}
     <AdminDataState loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} />
     {data ? <>
       <AppText muted>{copyContent(data.locked ? "Итоги зафиксированы — изменение недоступно." : `Режим: ${data.mode === "manual" ? "ручной" : "автоматический"}. Суммы вводятся в долларах.`)}</AppText>

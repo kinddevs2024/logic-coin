@@ -1,8 +1,17 @@
 import { memo, useId, useMemo } from "react";
+import { Image, type ImageSourcePropType } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import type { AndroidSoftGlowProps } from "./android-soft-glow";
 import { createSoftGlow } from "@/lib/soft-glow";
+
+const ambientMasks: Partial<Record<number, ImageSourcePropType>> = {
+  190: require("../../assets/ambient-glow/disc-190.png"),
+  270: require("../../assets/ambient-glow/disc-270.png"),
+  320: require("../../assets/ambient-glow/disc-320.png"),
+  440: require("../../assets/ambient-glow/disc-440.png"),
+  520: require("../../assets/ambient-glow/disc-520.png"),
+};
 
 /** Soft alpha edges instead of an unblurred solid circle on Android. */
 export const AndroidSoftGlow = memo(function AndroidSoftGlow({
@@ -15,6 +24,19 @@ export const AndroidSoftGlow = memo(function AndroidSoftGlow({
     () => createSoftGlow(diameter, blurRadius),
     [diameter, blurRadius],
   );
+
+  const mask = blurRadius === 46 ? ambientMasks[diameter] : undefined;
+  if (mask) {
+    return (
+      <Image
+        source={mask}
+        accessible={false}
+        fadeDuration={0}
+        resizeMode="stretch"
+        style={{ position: "absolute", left: -padding, top: -padding, width: size, height: size, tintColor: color }}
+      />
+    );
+  }
 
   return (
     <Svg

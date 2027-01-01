@@ -47,7 +47,7 @@ export default function RootHtml({ children }: { children: ReactNode }) {
         <script
           defer
           src="https://cloud.umami.is/script.js"
-          data-website-id="94aa68f9-beeb-43f3-9310-723b579dbc1b"
+          data-website-id="be4f206b-1a1a-49f7-9928-d5fa212d7463" data-exclude-search="true" data-exclude-hash="true"
         ></script>
         <script
           defer

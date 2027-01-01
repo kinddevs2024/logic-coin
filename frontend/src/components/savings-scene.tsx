@@ -220,14 +220,16 @@ function MoneyLayer({
 }
 
 export function SavingsScene({
-  jarRef,
   balance,
   goal,
+  compact = false,
+  clipArtwork = false,
   children,
 }: {
-  jarRef?:import("react").RefObject<View|null>;
   balance: number;
   goal: number;
+  compact?: boolean;
+  clipArtwork?: boolean;
   children?: ReactNode;
 }) {
   const { copyContent, formatCopy } = useUiCopy();
@@ -265,7 +267,8 @@ export function SavingsScene({
   const layout = getSavingsSceneLayout(
     sceneWidth || Math.max(1, windowWidth - 40),
     windowHeight,
-    windowWidth >= 1024,
+    !compact && windowWidth >= 1024,
+    compact,
   );
   const [jarOpacity] = useState(() => new Animated.Value(1));
 
@@ -285,6 +288,52 @@ export function SavingsScene({
     return () => animation.stop();
   }, [jarOpacity, reduceMotion, stateIndex]);
 
+  const stagePosition = { top: layout.stageTop, transform: [{ scale: layout.scale }] };
+  const halo = (
+    <View
+      pointerEvents="none"
+      style={[styles.halo, { backgroundColor: Platform.OS === "android" ? "transparent" : theme.orbOne }]}
+    >
+      {Platform.OS === "android" ? <AndroidSoftGlow color={theme.orbOne} diameter={310} blurRadius={44} /> : null}
+    </View>
+  );
+  const artwork = (
+    <View style={[styles.stage, stagePosition]}>
+      {!clipArtwork && halo}
+      <Image
+        {...androidImageProps}
+        source={sceneAssets.island}
+        resizeMode="contain"
+        accessibilityIgnoresInvertColors
+        style={styles.island}
+      />
+      {showMoney ? <MoneyLayer eventId={rewardEventId} phase="inside" /> : null}
+      <Animated.View
+        style={[
+          styles.jarGroup,
+          {
+            opacity: jarOpacity,
+          },
+        ]}
+      >
+        <Image
+          {...androidImageProps}
+          testID="pet-jar" source={jarStateSources[stateIndex]}
+          resizeMode="contain"
+          accessibilityLabel={formatCopy("{0}%", [Math.round(progress * 100)])}
+          accessibilityIgnoresInvertColors
+          style={styles.jarShell}
+        />
+        <View style={styles.jarLabel} pointerEvents="none">
+          <AppText style={styles.jarLabelText} numberOfLines={1}>
+            {copyContent(formatMoney(balance))}
+          </AppText>
+        </View>
+      </Animated.View>
+      {showMoney ? <MoneyLayer eventId={rewardEventId} phase="front" onComplete={completeCashAnimation} /> : null}
+    </View>
+  );
+
   return (
     <View
       style={[styles.scene, { height: layout.height }]}
@@ -292,53 +341,16 @@ export function SavingsScene({
       accessibilityRole="summary"
       accessibilityLabel={formatCopy("{0}, {1}%", [formatMoney(balance), Math.round(progress * 100)])}
     >
-      <View
-        style={[
-          styles.stage,
-          {
-            top: layout.stageTop,
-            transform: [{ scale: layout.scale }],
-          },
-        ]}
-      >
-        <View
-          pointerEvents="none"
-          style={[styles.halo, { backgroundColor: Platform.OS === "android" ? "transparent" : theme.orbOne }]}
-        >
-          {Platform.OS === "android" ? <AndroidSoftGlow color={theme.orbOne} diameter={310} blurRadius={44} /> : null}
-        </View>
-        <Image
-          {...androidImageProps}
-          source={sceneAssets.island}
-          resizeMode="contain"
-          accessibilityIgnoresInvertColors
-          style={styles.island}
-        />
-        {showMoney ? <MoneyLayer eventId={rewardEventId} phase="inside" /> : null}
-        <Animated.View ref={jarRef} collapsable={false}
-          style={[
-            styles.jarGroup,
-            {
-              opacity: jarOpacity,
-            },
-          ]}
-        >
-          <Image
-            {...androidImageProps}
-            source={jarStateSources[stateIndex]}
-            resizeMode="contain"
-            accessibilityLabel={formatCopy("{0}%", [Math.round(progress * 100)])}
-            accessibilityIgnoresInvertColors
-            style={styles.jarShell}
-          />
-          <View style={styles.jarLabel} pointerEvents="none">
-            <AppText style={styles.jarLabelText} numberOfLines={1}>
-              {copyContent(formatMoney(balance))}
-            </AppText>
+      {clipArtwork ? (
+        <>
+          <View pointerEvents="none" testID="home-savings-halo" style={[styles.stage, styles.haloStage, stagePosition]}>
+            {halo}
           </View>
-        </Animated.View>
-        {showMoney ? <MoneyLayer eventId={rewardEventId} phase="front" onComplete={completeCashAnimation} /> : null}
-      </View>
+          <View pointerEvents="none" testID="home-savings-artwork-clip" style={[StyleSheet.absoluteFill, styles.artworkClip]}>
+            {artwork}
+          </View>
+        </>
+      ) : artwork}
       {children ? (
         <View pointerEvents="box-none" style={[styles.actionsOverlay, { top: layout.actionsTop }]}>
           {children}
@@ -349,6 +361,8 @@ export function SavingsScene({
 }
 
 const styles = StyleSheet.create({
+  artworkClip: { alignItems: "center", overflow: "hidden" },
+  haloStage: { position: "absolute" },
   actionsOverlay: {
     position: "absolute",
     left: 0,

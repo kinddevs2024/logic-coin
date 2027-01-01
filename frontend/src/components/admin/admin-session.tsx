@@ -1,10 +1,11 @@
-import { Redirect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { createContext, useContext, useMemo, type PropsWithChildren } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { LogoMark } from "@/components/logo";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useAppStore } from "@/store/app-store";
+import { AdminTelegramLogin } from "./admin-telegram-login";
 
 type AdminSessionContextValue = {
   adminToken: string;
@@ -38,10 +39,10 @@ export function AdminSessionProvider({ children }: PropsWithChildren) {
     );
   }
   if (authMode !== "authenticated" || !accessToken) {
-    return <Redirect href={{ pathname: "/login", params: { next: "/admin" } }} />;
+    return <AdminTelegramLogin />;
   }
   if (role !== "admin" && role !== "owner") {
-    return <Redirect href="/(tabs)" />;
+    return <AdminTelegramLogin alreadySignedIn />;
   }
   if (!value) return null;
 

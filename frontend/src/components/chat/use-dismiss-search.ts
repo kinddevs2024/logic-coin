@@ -1,1 +1,1 @@
-export function useDismissSearch(_open: boolean, _close: () => void) {}
+export function useDismissSearch(_open: boolean, _close: () => void, _id?: string) {}

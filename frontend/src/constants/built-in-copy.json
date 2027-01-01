@@ -1,4 +1,9 @@
 {
+  "2048": {
+    "ru": "2048",
+    "en": "2048",
+    "uz": "2048"
+  },
   "Назначьте время минимум через минуту": {
     "ru": "Назначьте время минимум через минуту",
     "uz": "Boshlanish vaqtini kamida bir daqiqadan keyinga belgilang",
@@ -53,11 +58,6 @@
     "ru": "Розыгрыши",
     "uz": "Sovrinli qur’alar",
     "en": "Prize draws"
-  },
-  "2048": {
-    "ru": "2048",
-    "en": "2048",
-    "uz": "2048"
   },
   "Лимит писем исчерпан": {
     "ru": "Лимит писем исчерпан",
@@ -7913,5 +7913,35 @@
     "ru": "Не удалось запустить челлендж",
     "en": "Couldn’t start the challenge",
     "uz": "Sinovni boshlab bo‘lmadi"
+  },
+  "Ровно 7 игр": {
+    "ru": "Ровно 7 игр",
+    "en": "Exactly 7 games",
+    "uz": "Aynan 7 ta o‘yin"
+  },
+  "Сервер выберет игры автоматически": {
+    "ru": "Сервер выберет игры автоматически",
+    "en": "The server chooses the games automatically",
+    "uz": "Server o‘yinlarni avtomatik tanlaydi"
+  },
+  "Exactly 7 unique games are required": {
+    "ru": "Нужно выбрать ровно 7 разных игр",
+    "en": "Exactly 7 unique games are required",
+    "uz": "Aynan 7 ta turli o‘yin tanlanishi kerak"
+  },
+  "Exactly 6 unique games are required": {
+    "ru": "Нужно выбрать ровно 6 разных игр",
+    "en": "Exactly 6 unique games are required",
+    "uz": "Aynan 6 ta turli o‘yin tanlanishi kerak"
+  },
+  "At least 7 enabled challenge games are required": {
+    "ru": "Нужно не менее 7 активных игр",
+    "en": "At least 7 enabled challenge games are required",
+    "uz": "Kamida 7 ta faol o‘yin kerak"
+  },
+  "At least 6 enabled challenge games are required": {
+    "ru": "Нужно не менее 6 активных игр",
+    "en": "At least 6 enabled challenge games are required",
+    "uz": "Kamida 6 ta faol o‘yin kerak"
   }
 }

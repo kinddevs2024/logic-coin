@@ -38,7 +38,7 @@ const slides: Slide[] = [
     title: "onboarding.two.title",
     body: "onboarding.two.body",
     image: require("../../assets/onboarding/02-challenges.webp"),
-    imageLabel: "Six daily puzzle games",
+    imageLabel: "Daily puzzle games",
   },
   {
     title: "onboarding.three.title",

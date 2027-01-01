@@ -1,3 +1,4 @@
+import { googleDisplayAdsEnabled } from "@/lib/google-display-ads.web";
 import { useUiCopy } from "@/components/localized-native";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -50,7 +51,7 @@ export function DisplayAd({ slot, horizontal, focused }: { slot: string; horizon
 
   useEffect(() => {
     const ins = insRef.current;
-    if (!ins || !focused || requested.current) return;
+    if (!googleDisplayAdsEnabled || !ins || !focused || requested.current) return;
     let active = true;
     let starting = false;
     const start = () => {
@@ -94,6 +95,7 @@ export function DisplayAd({ slot, horizontal, focused }: { slot: string; horizon
     return () => observer.disconnect();
   }, []);
 
+  if (!googleDisplayAdsEnabled) return null;
   return (
     <section aria-label="Реклама" data-ad-placement={slot} data-ad-state={state}
       style={{ display: collapsed ? "none" : "block", width: "100%", minWidth: 0, textAlign: "center" }}>
@@ -114,7 +116,7 @@ export function HomeDesktopAds({ position }: { position: "top" | "bottom" }) {
     // Ordinary display advertising only: no coins, click incentives or refresh loops.
     if (focused && position === "top") loadWebsiteAds();
   }, [focused, position]);
-  if (width === 0) return null;
+  if (!googleDisplayAdsEnabled || width === 0) return null;
   const style: CSSProperties = {
     width: "100%", minWidth: 0, flexShrink: 0, margin: isDesktop ? "16px 0" : "12px 0",
     display: "grid", gap: isDesktop ? 24 : 16,

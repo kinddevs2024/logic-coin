@@ -13,6 +13,7 @@ import { AppText } from "@/components/app-text";
 import { AppButton } from "@/components/buttons";
 import { LoginEmailEntry } from "@/components/login-email-entry";
 import { StyledInput } from "@/components/styled-input";
+import { signInIdentifier } from "@/lib/sign-in-identifier";
 import { SocialButtons } from "@/components/social-buttons";
 import { useAppTheme } from "@/hooks/use-app-theme";
 import { useTranslation } from "@/hooks/use-translation";
@@ -21,9 +22,28 @@ import { useAppStore } from "@/store/app-store";
 import { useSignInCompletion } from "@/hooks/use-sign-in-completion";
 import { authEntryCopy } from "@/constants/auth-entry-copy";
 import { completeGoogleBrowserSignIn } from "@/lib/google-browser-sign-in";
+import { isTelegramMiniApp } from "@/lib/telegram-context";
 
 type TelegramWindow = Window & {
   Telegram?: { WebApp?: { initData?: string; ready?: () => void; expand?: () => void } };
+};
+
+const chooseAccountCopy = {
+  ru: {
+    title: "Вход в аккаунт",
+    help: "Войдите в другой аккаунт Logic Coin по почте или через Google. Можно также продолжить с текущим Telegram.",
+    telegram: "Продолжить с текущим Telegram",
+  },
+  uz: {
+    title: "Hisobga kirish",
+    help: "Boshqa Logic Coin hisobiga email yoki Google orqali kiring. Hozirgi Telegram hisobingiz bilan ham davom etishingiz mumkin.",
+    telegram: "Hozirgi Telegram hisobim bilan davom etish",
+  },
+  en: {
+    title: "Sign in to your account",
+    help: "Sign in to another Logic Coin account with email or Google. You can also continue with your current Telegram account.",
+    telegram: "Continue with current Telegram",
+  },
 };
 
 export default function LoginScreen() {
@@ -33,7 +53,12 @@ export default function LoginScreen() {
   const c = authEntryCopy[language];
   const theme = useAppTheme();
   const router = useRouter();
-  const params = useLocalSearchParams<{ telegram_token?: string; google_browser_token?: string; next?: string; email?: string; ref?: string }>();
+  const params = useLocalSearchParams<{ telegram_token?: string; google_browser_token?: string; next?: string; email?: string; ref?: string; chooseAccount?: string }>();
+  const telegramWebApp = Platform.OS === "web" && typeof window !== "undefined"
+    ? (window as TelegramWindow).Telegram?.WebApp
+    : undefined;
+  const choosingAccount = Platform.OS === "web" && params.chooseAccount === "1" && isTelegramMiniApp() && !params.telegram_token;
+  const chooser = chooseAccountCopy[language];
   const hydrated = useAppStore((state) => state.hydrated);
   const authMode = useAppStore((state) => state.authMode);
   const accessToken = useAppStore((state) => state.accessToken);
@@ -45,6 +70,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState(params.email ?? "");
   const [password, setPassword] = useState("");
   const [step, setStep] = useState<"email" | "password">("email");
+  const [googleChoicePending, setGoogleChoicePending] = useState(false);
   const telegramStarted = useRef(false);
   const lastGoogleBrowserToken = useRef("");
   const emailVerification = useRef<{ email: string; flowToken: string } | null>(null);
@@ -88,7 +114,8 @@ export default function LoginScreen() {
 
   const emailFlow = useMutation({
     mutationFn: () => {
-      const identifier = email.trim();
+      const identifier = signInIdentifier(email);
+      if (!identifier) throw new Error(t("auth.invalid"));
       const previous = emailVerification.current;
       return authApi.startEmail(identifier, previous?.email === identifier.toLowerCase() ? previous.flowToken : undefined);
     },
@@ -108,6 +135,7 @@ export default function LoginScreen() {
           cooldown: String(result.verification?.resendAvailableInSeconds ?? 60),
           sends: String(result.verification?.sendsRemaining ?? 2),
           ...(params.next ? { next: params.next } : {}),
+          ...(choosingAccount ? { chooseAccount: "1" } : {}),
         },
       });
     },
@@ -131,23 +159,22 @@ export default function LoginScreen() {
   useEffect(() => {
     if (!hydrated || telegramStarted.current) return;
     const resumeToken = params.telegram_token;
-    const webApp =
-      Platform.OS === "web"
-        ? (window as TelegramWindow).Telegram?.WebApp
-        : undefined;
-    const initData = webApp?.initData;
+    const initData = choosingAccount ? undefined : telegramWebApp?.initData;
     if (!resumeToken && !initData) return;
     telegramStarted.current = true;
-    webApp?.ready?.();
-    webApp?.expand?.();
+    telegramWebApp?.ready?.();
+    telegramWebApp?.expand?.();
     telegramFlow.mutate({
       ...(resumeToken ? { resumeToken } : {}),
       ...(!resumeToken && initData ? { initData } : {}),
     });
-  }, [hydrated, params.telegram_token, telegramFlow]);
+  }, [choosingAccount, hydrated, params.telegram_token, telegramFlow, telegramWebApp]);
 
   const error = emailFlow.error ?? passwordFlow.error ?? telegramFlow.error;
-  const valid = /^\S+@\S+\.\S+$/.test(email.trim()) || /^@[A-Za-z][A-Za-z0-9_]{3,23}$/.test(email.trim());
+  const valid = signInIdentifier(email) !== null;
+  const submitPassword = () => {
+    if (password.length >= 8 && !passwordFlow.isPending) passwordFlow.mutate();
+  };
   const errorMessage = error instanceof ApiError && error.code === "telegram_login_required"
     ? ({ru: "Подтвердите вход кнопкой «Продолжить с Telegram».", uz: "Kirishni «Telegram orqali davom etish» tugmasi bilan tasdiqlang.", en: "Confirm sign-in using Continue with Telegram."})[language]
     : error instanceof ApiError && error.code === "invalid_credentials"
@@ -167,7 +194,7 @@ export default function LoginScreen() {
   return (
     <AuthScaffold
       compact
-      title={step === "password" ? t("auth.passwordTitle") : undefined}
+      title={step === "password" ? t("auth.passwordTitle") : choosingAccount ? chooser.title : undefined}
       subtitle={step === "password" ? email.trim() : undefined}
       headerAction={step === "password" ? (
         <Pressable
@@ -181,7 +208,20 @@ export default function LoginScreen() {
       ) : undefined}
     >
       {step === "email" ? <>
-        <SocialButtons onAuthenticated={complete} autoPrompt={!callbackToken && !params.telegram_token && !telegramFlow.isPending && !(Platform.OS === "web" && typeof window !== "undefined" && (window as TelegramWindow).Telegram?.WebApp?.initData)} />
+        {choosingAccount ? <AppText muted style={styles.error}>{chooser.help}</AppText> : null}
+        <SocialButtons
+          onAuthenticated={complete}
+          autoPrompt={!choosingAccount && !callbackToken && !params.telegram_token && !telegramFlow.isPending && !telegramWebApp?.initData}
+          onGoogleBusyChange={choosingAccount ? setGoogleChoicePending : undefined}
+          telegramChoice={choosingAccount && telegramWebApp?.initData ? {
+            label: chooser.telegram,
+            busy: telegramFlow.isPending,
+            disabled: emailFlow.isPending,
+            onPress: () => {
+              if (telegramWebApp.initData) telegramFlow.mutate({ initData: telegramWebApp.initData });
+            },
+          } : undefined}
+        />
         <View style={styles.divider}><View style={[styles.dividerLine, { backgroundColor: theme.border }]} /><AppText variant="caption" muted>{c.emailOption}</AppText><View style={[styles.dividerLine, { backgroundColor: theme.border }]} /></View>
       </> : null}
       <View style={styles.form}>
@@ -192,22 +232,25 @@ export default function LoginScreen() {
               onChange={(value) => { setEmail(value); emailFlow.reset(); }}
               onSubmit={() => emailFlow.mutate()}
               valid={valid}
-              busy={emailFlow.isPending || telegramFlow.isPending}
+              busy={emailFlow.isPending || telegramFlow.isPending || (choosingAccount && googleChoicePending)}
             />
           </>
         ) : (
           <>
             <StyledInput
-              label={t("auth.password")}
+              accessibilityLabel={t("auth.password")}
+              placeholder={t("auth.password")}
+              animatePlaceholder
               icon="lock-closed-outline"
               value={password}
               onChangeText={setPassword}
               autoComplete="current-password"
+              autoFocus
+              onSubmitEditing={submitPassword}
               secureTextEntry
-              required
             />
             <AppButton
-              onPress={() => passwordFlow.mutate()}
+              onPress={submitPassword}
               loading={passwordFlow.isPending}
               disabled={password.length < 8}
               icon="log-in-outline"
