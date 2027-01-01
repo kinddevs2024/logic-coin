@@ -10,6 +10,7 @@ import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
 import AccountBalanceWalletOutlined from '@mui/icons-material/AccountBalanceWalletOutlined';
 import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
 import BlockOutlined from '@mui/icons-material/BlockOutlined';
+import LinkOutlined from '@mui/icons-material/LinkOutlined';
 import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
 import { usePathname, useRouter } from 'expo-router';
 import { useAdminSession } from './admin-session';
@@ -41,6 +42,7 @@ const sections = [
   { title: 'Платформа', items: [
     ['/admin', 'Обзор', DashboardOutlined],
     ['/admin/users', 'Пользователи', PeopleOutlined],
+    ['/admin/links', 'Линки', LinkOutlined],
     ['/admin/blocked', 'Блокировки', BlockOutlined],
   ] },
   { title: 'Игры и события', items: [

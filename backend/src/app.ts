@@ -28,6 +28,7 @@ import challengesRoutes from "./routes/challenges.routes.js";
 import giftsRoutes from "./routes/gifts.routes.js";
 import leaderboardRoutes from "./routes/leaderboard.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
+import { adminLinks, openLink } from "./routes/links.routes.js";
 import ownerRoutes from "./routes/owner.routes.js";
 import publicProfileRoutes from "./routes/public-profile.routes.js";
 import adsRoutes from "./routes/ads.routes.js";
@@ -77,6 +78,7 @@ api.use(requireDatabase);
 api.use("/avatars", avatarsRoutes);
 api.use("/chat", chatMediaRoutes);
 api.use("/auth", authRoutes);
+api.use("/admin/links", adminLinks);
 api.use("/admin", adminRoutes);
 api.use("/owner", ownerRoutes);
 api.use("/profile", publicProfileRoutes);
@@ -112,6 +114,7 @@ app.get("/", (_request, response) => {
   });
 });
 app.use(API_PREFIX, api);
+app.get("/:slug", requireDatabase, openLink);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
