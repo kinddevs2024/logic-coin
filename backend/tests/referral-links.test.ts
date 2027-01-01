@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isVisit, linkName, reportDay, visitTime } from "../src/lib/referral-links.js";
 
-describe("admin referral links", () => {
+describe("admin traffic links", () => {
   it("normalizes identifiers while preserving the chosen spelling", () => {
     expect(linkName("Salom-2027_A")).toEqual({ slug: "Salom-2027_A", key: "salom-2027_a" });
     expect(linkName("Январь")?.key).toBe("январь");

@@ -5,7 +5,6 @@ const linkSchema = new Schema({
   _id: { type: String, required: true },
   slug: { type: String, required: true },
   createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
-  referralCode: { type: String, required: true },
   createdAt: { type: Date, default: Date.now, required: true }
 }, { versionKey: false });
 

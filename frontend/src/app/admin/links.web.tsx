@@ -18,7 +18,6 @@ import { useAppStore } from "@/store/app-store";
 
 type Link = {
   slug: string;
-  referralCode: string;
   total: number;
   lastAt: string | null;
   slots: Record<string, number>;
@@ -118,7 +117,6 @@ function Details({ link, day, onDay }: { link: Link; day: string; onDay: (day: s
     <Paper variant="outlined" sx={{ ...card, display: "grid", alignItems: "center", gap: 1,
       gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) 186px" } }}>
       <Box sx={{ minWidth: 0 }}>
-        <Typography variant="body2" color="text.secondary">Приглашение · {link.referralCode}</Typography>
         <Stack direction="row" gap={0.75} alignItems="center" sx={{ mt: 0.5 }}>
           <Typography component="h2" sx={{ fontSize: { xs: 17, md: 20 }, fontWeight: 700, overflowWrap: "anywhere", userSelect: "text" }}>
             {host}/{link.slug}
