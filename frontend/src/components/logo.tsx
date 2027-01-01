@@ -1,6 +1,6 @@
 import { Image, View } from "react-native";
 
-// Inline branding also works when an installed APK cannot resolve a newly added OTA asset.
+// Android's artwork resolver serves the same mark as a cached WebP.
 import nativeLogoSource from "../../assets/brand/logo-mark-native.inline.json";
 
 export function LogoMark({ size = 52 }: { size?: number }) {

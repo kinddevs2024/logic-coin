@@ -36,6 +36,7 @@ import { inboxNotificationIds } from "@/lib/inbox-notification-tray";
 import { setPushStatus } from "@/lib/push-status";
 import { NotificationInbox } from "@/components/notification-inbox";
 import { useRevenueSync } from "@/lib/revenue-sync";
+import { NOTICES_MS, useStartup } from "@/lib/active-startup";
 import { useAppStore } from "@/store/app-store";
 
 // Expo Router manages the native splash until the root view is available.
@@ -346,8 +347,7 @@ export default function RootLayout() {
           <NotificationChatNavigation pending={pendingChat} onOpened={closePendingChat} />
           <RewardBurst />
           <ContestRewardModal />
-          <WithdrawalApprovedModal />
-          <RaffleWinNotice />
+          <DeferredNotices />
           <ChallengeAdOffer />
           {pushInbox && authMode === "authenticated" ? <NotificationInbox onClose={() => setPushInbox(false)} /> : null}
           <WebAnalytics />
@@ -358,6 +358,11 @@ export default function RootLayout() {
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+}
+
+function DeferredNotices() {
+  const ready = useStartup(s => Platform.OS !== "android" || s.stage >= NOTICES_MS);
+  return ready ? <><WithdrawalApprovedModal /><RaffleWinNotice /></> : null;
 }
 
 // Mount inside the cache boundary: neither cold-start notification replay nor

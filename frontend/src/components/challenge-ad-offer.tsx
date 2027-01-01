@@ -12,6 +12,9 @@ import { adsApi } from "@/lib/api";
 import { offerDelay, OFFER_COOLDOWN_MS, useChallengeAdGate } from "@/lib/challenge-ad-offer";
 import { showVerifiedRewardedAd } from "@/lib/rewarded-ad-flow";
 import { useAppStore } from "@/store/app-store";
+import { REWARD_OFFER_MS, useStartup } from "@/lib/active-startup";
+import { useStep } from "./petpal";
+import { useRafflePause } from "./raffle-provider";
 import type { TodayChallenges } from "@/types";
 
 const COPY = {
@@ -21,6 +24,12 @@ const COPY = {
 };
 
 export function ChallengeAdOffer() {
+  const userId = useAppStore(state => state.user.id);
+  const ready = useStartup(s => s.account === userId && s.stage >= REWARD_OFFER_MS);
+  return Platform.OS === "android" && ready ? <ReadyOffer key={userId} /> : null;
+}
+
+function ReadyOffer() {
   const { copyContent } = useUiCopy();
   const token = useAppStore(state => state.accessToken);
   const userId = useAppStore(state => state.user.id);
@@ -54,7 +63,10 @@ export function ChallengeAdOffer() {
   const quietRef = useRef(0);
   const currentOffer = useRef<Awaited<ReturnType<typeof adsApi.challengeOffer>> | null>(null);
   const allowedRoute = ["/", "/challenges", "/games", "/profile"].includes(pathname) || (pathname.startsWith("/play/") && resultReady);
-  const enabled = Platform.OS === "android" && authenticated && Boolean(token) && allowedRoute;
+  const fullscreen = useStartup(s => s.fullscreen);
+  const touring = useStep();
+  const rafflePaused = useRafflePause();
+  const enabled = authenticated && Boolean(token) && allowedRoute && !touring && !rafflePaused && (!fullscreen || busy);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", state => {

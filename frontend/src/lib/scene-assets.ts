@@ -1,6 +1,6 @@
 import type { ImageSourcePropType } from "react-native";
 
-// Native retains the existing supported raster assets.
+// Android fetches only the scene layers mounted for the current balance.
 export const sceneAssets = {
   island: require("../../assets/scene/island-deep.webp") as ImageSourcePropType,
   jars: [require("../../assets/scene/1-Photoroom.webp"),

@@ -41,7 +41,7 @@ export class IncrementalCache {
           if (typeof key === "string" && cacheableRead(key) && typeof value?.etag === "string" && this.now() - value.savedAt < MAX_AGE) this.responses.set(key, value);
         }
         this.queries = Array.isArray(saved.queries) ? saved.queries : [];
-      } else {
+      } else if (raw !== null) {
         await this.storage.removeItem(KEY);
       }
     } catch {

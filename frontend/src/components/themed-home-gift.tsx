@@ -14,7 +14,9 @@ export function ThemedHomeGift({ state, ...props }: Props) {
     // Do not wait for the gift's continuous flight animation to finish.
     // Decode lazily once per image and recolor only on palette changes.
     const timer = setTimeout(() => {
-      void import("@/lib/themed-gift-image").then(({ themedGiftSource }) => {
+      void import("@/lib/themed-gift-image").then(async ({ loadGiftPixels, themedGiftSource }) => {
+        await loadGiftPixels();
+        if (!active) return;
         const next = themedGiftSource(state, [body, ribbon]);
         if (active) setSource(next);
       }).catch(() => { if (active) setSource(state === "open" ? GIFT_OPEN : GIFT_CLOSED); });

@@ -6,6 +6,7 @@ import { AppState, Platform, type AppStateStatus } from "react-native";
 
 import { adNavigationKey, createNavigationAdCounter, isAdNavigationScreen, shouldShowNavigationAd, subscribeProfileAdNavigation } from "@/lib/ad-navigation";
 import { APP_OPEN_BACKGROUND_MS } from "@/lib/ad-pressure";
+import { ADS_INIT_MS, BACKUP_ADS_MS, INTERSTITIAL_MS, REWARDED_MS, REWARD_OFFER_MS, startup, useStartup } from "@/lib/active-startup";
 
 import { rewardedAds } from "@/lib/rewarded-ad";
 import { useAppStore } from "@/store/app-store";
@@ -24,6 +25,27 @@ export function AdRuntime() {
   const hydrated = useAppStore((state) => state.hydrated);
   const authMode = useAppStore((state) => state.authMode);
   const userId = useAppStore((state) => state.user.id);
+  const session = !hydrated ? "" : authMode === "guest" ? "guest" : authMode === "authenticated" ? userId ?? "" : "";
+  const canInitialize = useStartup(s => Platform.OS !== "android" || (s.account === session && s.stage >= ADS_INIT_MS));
+  const warmInterstitial = useStartup(s => s.account === session && s.stage >= INTERSTITIAL_MS);
+  const warmBackup = useStartup(s => s.account === session && s.stage >= BACKUP_ADS_MS);
+  const warmRewarded = useStartup(s => s.account === session && s.stage >= REWARDED_MS);
+  useEffect(() => {
+    if (warmInterstitial) void rewardedAds.preload?.("interstitial").catch(() => {});
+  }, [warmInterstitial]);
+  useEffect(() => {
+    if (warmBackup) void rewardedAds.preload?.("backup").catch(() => {});
+  }, [warmBackup]);
+  useEffect(() => {
+    if (warmRewarded) void rewardedAds.preload?.("rewarded").catch(() => {});
+  }, [warmRewarded]);
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const update = (state: AppStateStatus | null) => startup.session(session, state === "active");
+    update(AppState.currentState);
+    const events = AppState.addEventListener("change", update);
+    return () => { events.remove(); startup.session("", false); };
+  }, [session]);
   const requestNavigationAd = useCallback(async () => {
     if (navigationShowing.current || AppState.currentState !== "active" || notificationOpenRecently()) return;
     navigationShowing.current = true;
@@ -39,26 +61,26 @@ export function AdRuntime() {
   }, [userId, authMode]);
 
   useEffect(() => {
-    if (!hydrated || !authMode) return;
+    if (!canInitialize || !hydrated || !authMode) return;
     if (authMode === "authenticated" && !userId) return;
     void rewardedAds
       .initialize(userId)
       .catch(() => false);
-  }, [authMode, hydrated, userId]);
+  }, [authMode, canInitialize, hydrated, userId]);
 
   useEffect(() => {
-    if (Platform.OS === "web" || !hydrated || authMode !== "authenticated" || !userId || rafflePaused || !isAdNavigationScreen(pathname) || startupAttempted.current) return;
+    if (Platform.OS === "web" || !canInitialize || !hydrated || authMode !== "authenticated" || !userId || rafflePaused || !isAdNavigationScreen(pathname) || startupAttempted.current) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void rewardedAds.initialize(userId).then(async ready => {
         if (!ready || cancelled || AppState.currentState !== "active") return;
         startupAttempted.current = true;
-        if (notificationOpenRecently()) return;
+        if (notificationOpenRecently() || startup.useStatus.getState().stage >= REWARD_OFFER_MS) return;
         await rewardedAds.showAppOpen();
       }).catch(() => false);
     }, 2000);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [authMode, hydrated, pathname, rafflePaused, userId]);
+  }, [authMode, canInitialize, hydrated, pathname, rafflePaused, userId]);
 
   useEffect(() => {
     if (!hydrated || authMode !== "authenticated") { previousPath.current = null; navigationCounter.current.reset(); return; }

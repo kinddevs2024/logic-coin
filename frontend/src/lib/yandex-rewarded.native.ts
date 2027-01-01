@@ -33,6 +33,7 @@ type NativeRewardedResult = {
 type NativeYandexAds = {
   initialize(adUnitId: string, enableLogging: boolean): Promise<boolean>;
   loadRewarded(): Promise<boolean>;
+  preloadInterstitial?(): Promise<boolean>;
   isRewardedLoaded(): Promise<boolean>;
   showRewarded(): Promise<NativeRewardedResult>;
   showInterstitial(): Promise<boolean>;
@@ -91,7 +92,6 @@ class YandexRewardedAds {
     this.initializing = settleWithin(() => ads.initialize(TEST_MODE ? TEST_AD_UNIT_ID : AD_UNIT_ID, __DEV__), LOAD_TIMEOUT_MS, false)
       .then((ready) => {
         this.initialized = ready;
-        if (ready) void this.prepare().catch(() => false);
         return ready;
       })
       .catch((error) => {
@@ -102,6 +102,12 @@ class YandexRewardedAds {
         this.initializing = null;
       });
     return this.initializing;
+  }
+
+  async preload(format: "interstitial" | "rewarded") {
+    if (!(await this.initialize())) return;
+    if (format === "interstitial") await nativeAds?.preloadInterstitial?.();
+    else await this.prepare();
   }
 
   private async prepare(): Promise<boolean> {
@@ -196,7 +202,8 @@ class YandexRewardedAds {
   async showAppOpen(): Promise<boolean> {
     if (!(await this.initialize())) return false;
     try {
-      return await nativeAds?.showAppOpen() ?? false;
+      const ads = nativeAds;
+      return ads ? await settleWithin(() => ads.showAppOpen(), SHOW_TIMEOUT_MS, false) : false;
     } catch (error) {
       console.log(`[Yandex Ads] App open ad failed: ${String(error)}`);
       return false;

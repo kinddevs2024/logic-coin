@@ -64,15 +64,18 @@ class AppodealRewardedAdProvider implements RewardedAdProvider {
   private showingInterstitial = false;
 
   async initialize(userId?: string) {
-    const [yandexReady, appodealReady] = await Promise.all([
-      yandexRewardedAds.initialize(),
-      this.initializeAppodeal(userId),
-    ]);
-    return yandexReady || appodealReady;
+    if (userId) Appodeal.setUserId(userId);
+    // Only App Open is needed at launch. Keep the fallback immediately
+    // available if the primary provider itself cannot initialize.
+    return (await yandexRewardedAds.initialize()) || this.initializeAppodeal();
   }
 
-  private initializeAppodeal(userId?: string) {
-    if (userId) Appodeal.setUserId(userId);
+  async preload(format: "interstitial" | "backup" | "rewarded") {
+    if (format === "backup") await this.initializeAppodeal();
+    else await yandexRewardedAds.preload(format);
+  }
+
+  private initializeAppodeal() {
     if (this.initialized) return Promise.resolve(true);
     if (this.initializing) return this.initializing;
     if (Platform.OS !== "android" || !APP_KEY) return Promise.resolve(false);

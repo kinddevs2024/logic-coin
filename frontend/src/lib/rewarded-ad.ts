@@ -35,6 +35,7 @@ export type AdsDiagnostics = {
 
 export interface RewardedAdProvider {
   initialize(userId?: string): Promise<boolean>;
+  preload?(format: "interstitial" | "backup" | "rewarded"): Promise<void>;
   show(placement: RewardedAdPlacement, context?: { sessionId: string }): Promise<RewardedAdReceipt>;
   showInterstitial(placement: InterstitialAdPlacement): Promise<boolean>;
   showAppOpen(): Promise<boolean>;

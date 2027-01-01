@@ -1,4 +1,5 @@
-import { beginCacheBoot } from "@/lib/cache-boot";
+import { batchCacheSnapshots, beginCacheBoot } from "@/lib/cache-boot";
+import { startup } from "@/lib/active-startup";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, AppState, Platform, Text, View } from "react-native";
 import type { QueryClient } from "@tanstack/react-query";
@@ -33,7 +34,7 @@ export function NativeDataCacheBoundary({ client, children }: { client: QueryCli
       priorToken.current = null;
     }
     opened.current = true;
-    const save = () => nativeDataCache.setQueries(snapshotQueries(client, tokens.current));
+    const snapshots = batchCacheSnapshots(() => nativeDataCache.setQueries(snapshotQueries(client, tokens.current)));
     let unsubscribe: (() => void) | undefined;
     const showApp = () => { if (!disposed) { setReadyScope(scope); setReadyAccount(accountId); } };
     const stopBoot = beginCacheBoot(() => nativeDataCache.open(scope), (entries, timedOut) => {
@@ -44,15 +45,28 @@ export function NativeDataCacheBoundary({ client, children }: { client: QueryCli
         priorToken.current = activeToken;
         if (!timedOut) restoreQueries(client, entries, activeToken);
       }
-      unsubscribe = client.getQueryCache().subscribe(save);
+      unsubscribe = client.getQueryCache().subscribe(event => {
+        if (event.type === "removed" || (event.type === "updated" &&
+          (event.action.type === "success" || event.action.type === "setState"))) snapshots.schedule();
+      });
       if (!accountChanged) void client.invalidateQueries({ refetchType: "active" });
-    }, showApp);
+    }, showApp, Platform.OS === "android" ? 650 : 4000);
+    let adStartedAt: number | undefined;
     const appState = AppState.addEventListener("change", state => {
       if (!nativeDataCache.ready) return;
-      if (state === "active") void client.invalidateQueries({ refetchType: "active" });
-      else { save(); void nativeDataCache.flush(); }
+      if (state === "active") {
+        // Returning from the opening ad should not replay every startup GET.
+        if (adStartedAt === undefined || Date.now() - adStartedAt >= 60_000) {
+          void client.invalidateQueries({ refetchType: "active" });
+        }
+        adStartedAt = undefined;
+      } else {
+        if (startup.useStatus.getState().fullscreen) adStartedAt ??= Date.now();
+        snapshots.flush();
+        void nativeDataCache.flush();
+      }
     });
-    return () => { disposed = true; stopBoot(); unsubscribe?.(); appState.remove(); };
+    return () => { disposed = true; stopBoot(); unsubscribe?.(); snapshots.cancel(); appState.remove(); };
   }, [client, hydrated, scope, accountId]);
 
   useEffect(() => {

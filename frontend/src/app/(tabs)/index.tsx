@@ -37,6 +37,7 @@ import { useResponsiveLayout } from "@/hooks/use-responsive-layout";
 import { useTranslation } from "@/hooks/use-translation";
 import { useAppStore } from "@/store/app-store";
 import { inboxApi } from "@/lib/api";
+import { INBOX_PREFETCH_MS, REWARD_OFFER_MS, useStartup } from "@/lib/active-startup";
 
 function ProgressDonut({ value, progress, color, accessibilityLabel }: { value: string; progress: number; color: string; accessibilityLabel: string }) {
   const { copyText, copyContent } = useUiCopy();
@@ -104,15 +105,17 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const queryClient = useQueryClient();
   const inboxToken = useAppStore(state => state.accessToken);
+  const canPrefetch = useStartup(s => Platform.OS !== "android" || s.stage >= INBOX_PREFETCH_MS);
+  const giftReady = useStartup(s => Platform.OS !== "android" || s.stage >= REWARD_OFFER_MS);
   useEffect(() => {
-    if (!inboxToken) return;
+    if (!inboxToken || !canPrefetch) return;
     void queryClient.prefetchInfiniteQuery({
       queryKey: ["inbox", inboxToken, true],
       initialPageParam: null as { date: string; id: string } | null,
       queryFn: ({ pageParam }) => inboxApi.list(inboxToken, true, pageParam),
       staleTime: 60_000,
     });
-  }, [inboxToken, queryClient]);
+  }, [inboxToken, canPrefetch, queryClient]);
   const refreshHome = async () => {
     if (refreshing) return;
     setRefreshing(true);
@@ -145,7 +148,7 @@ export default function HomeScreen() {
         </View>}
       </SavingsScene>
       <View collapsable={false} pointerEvents={Platform.OS === "web" ? "none" : "box-none"} style={StyleSheet.absoluteFill}>
-        <FloatingHomeGift key="bank-attached-gift" active={!tourActive && !drawerOpen && !leaderboardOpen && !inboxOpen && !activityInfoOpen} bounds={giftBounds} />
+        {giftReady && <FloatingHomeGift key="bank-attached-gift" active={!tourActive && !drawerOpen && !leaderboardOpen && !inboxOpen && !activityInfoOpen} bounds={giftBounds} />}
       </View>
     </View>
   );

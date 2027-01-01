@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Metro requires static asset references. */
 import type {ImageSourcePropType} from "react-native";
-// Bundled flags: no runtime dependency on an external image host.
+// Android resolves these references to our versioned image host.
 export const countryFlags: Record<string, ImageSourcePropType> = {
   AF: require("../../assets/flags/af.png"),
   AL: require("../../assets/flags/al.png"),

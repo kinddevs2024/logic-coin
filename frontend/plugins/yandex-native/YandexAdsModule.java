@@ -144,8 +144,6 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
       adUnitId = requestedAdUnitId.trim();
       if (initialized) {
         promise.resolve(true);
-        loadRewardedInternal();
-        loadInterstitialInternal();
         loadAppOpenInternal();
         return;
       }
@@ -158,8 +156,6 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
               initialized = true;
               Log.d(TAG, "Yandex Ads SDK initialized");
               emit("initialized", null);
-              loadRewardedInternal();
-              loadInterstitialInternal();
               loadAppOpenInternal();
               promise.resolve(true);
             }
@@ -172,6 +168,14 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
   }
 
   @ReactMethod
+  public void preloadInterstitial(Promise promise) {
+    mainHandler.post(() -> {
+      if (initialized) loadInterstitialInternal();
+      promise.resolve(initialized);
+    });
+  }
+
+  @ReactMethod
   public void loadRewarded(Promise promise) {
     mainHandler.post(() -> {
       if (!initialized) {
@@ -179,8 +183,6 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
         return;
       }
       loadRewardedInternal();
-      loadInterstitialInternal();
-      loadAppOpenInternal();
       promise.resolve(true);
     });
   }
@@ -263,7 +265,6 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
         @Override
         public void onAdShown() {
           lastAppOpenShownAt = System.currentTimeMillis();
-          promise.resolve(true);
         }
 
         @Override
@@ -274,6 +275,8 @@ public final class YandexAdsModule extends ReactContextBaseJavaModule {
 
         @Override
         public void onAdDismissed() {
+          // Keep the app's foreground reward clock paused until the user returns.
+          promise.resolve(true);
           loadAppOpenInternal();
         }
 
