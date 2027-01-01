@@ -1,16 +1,14 @@
-/** Compact rounded horizontal runs; the three finder eyes are drawn separately. */
+/** Use one path for data dots. Keep the locator patterns as unbroken rings. */
 export function qrModulePath(matrix: readonly (readonly number[])[]): string {
   const size = matrix.length;
   const eye = (x: number, y: number) => (x < 7 && y < 7) || (x >= size - 7 && y < 7) || (x < 7 && y >= size - 7);
+  // Starting at QR version 2, the last alignment pattern is centred at (size - 7, size - 7).
+  const alignment = (x: number, y: number) => size >= 25 && Math.abs(x - size + 7) <= 2 && Math.abs(y - size + 7) <= 2;
   const paths: string[] = [];
   for (let y = 0; y < size; y++) {
-    let x = 0;
-    while (x < size) {
-      if (!matrix[y]?.[x] || eye(x, y)) { x++; continue; }
-      const start = x;
-      while (x < size && matrix[y]?.[x] && !eye(x, y)) x++;
-      const length = x - start;
-      paths.push(`M${start + 0.15} ${y}h${length - 0.3}q.15 0 .15 .15v.7q0 .15 -.15 .15h-${length - 0.3}q-.15 0 -.15 -.15v-.7q0 -.15 .15 -.15z`);
+    for (let x = 0; x < size; x++) {
+      if (!matrix[y]?.[x] || eye(x, y) || alignment(x, y)) continue;
+      paths.push(`M${x}.5 ${y}.02a.48 .48 0 1 1 0 .96a.48 .48 0 1 1 0 -.96z`);
     }
   }
   return paths.join("");
