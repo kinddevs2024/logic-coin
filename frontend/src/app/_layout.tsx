@@ -331,7 +331,7 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <AuthErrorProvider>
           <RaffleProvider>
-          <StatusBar hidden={Platform.OS === "android"} style={theme.mode === "dark" ? "light" : "dark"} />
+          <StatusBar hidden={false} style={theme.mode === "dark" ? "light" : "dark"} />
           <Stack
             screenOptions={{
               title: "Logic Coin",

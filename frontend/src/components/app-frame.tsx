@@ -12,7 +12,7 @@ import {
   type ScrollViewProps,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode, type RefObject } from "react";
 import Reanimated, {
   FadeInDown,
@@ -206,6 +206,10 @@ export function AppFrame({
   const theme = useAppTheme();
   const { isDesktop, isTablet } = useResponsiveLayout();
   const blurTarget = useRef<View | null>(null);
+  const insets = useSafeAreaInsets();
+  // Keep the viewport full height. Only the initial content and floating controls need clearance.
+  const underStatus = Platform.OS === "android" && scroll && !fixedHeaderInFlow;
+  const topInset = underStatus ? insets.top : 0;
   const [fixedHeaderHeight, setFixedHeaderHeight] = useState(0);
   const content = [
     styles.content,
@@ -234,6 +238,7 @@ export function AppFrame({
   const header = fixedHeader ? (
     <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} testID="app-fixed-header-layer" style={[
       fixedHeaderInFlow ? styles.fixedHeaderInFlow : styles.fixedHeaderLayer,
+      underStatus && { top: topInset },
       !fixedHeaderInFlow && desktopNavigationInset && isDesktop && { left: 130 },
     ]}>
       <View pointerEvents={Platform.OS === "web" ? "none" : "box-none"} onLayout={fixedHeaderInFlow ? undefined : event => setFixedHeaderHeight(event.nativeEvent.layout.height)}
@@ -242,7 +247,12 @@ export function AppFrame({
       </View>
     </View>
   ) : null;
-  const scrollContent = fixedHeader && !fixedHeaderInFlow ? [content, { paddingTop: fixedHeaderHeight }] : content;
+  const baseContent = fixedHeader && !fixedHeaderInFlow ? [content, { paddingTop: fixedHeaderHeight }] : content;
+  const initialContent = renderScrollContent ? baseContent : [baseContent, scrollProps?.contentContainerStyle];
+  const initialTop = StyleSheet.flatten(initialContent)?.paddingTop;
+  const scrollContent = topInset > 0
+    ? [initialContent, {paddingTop: topInset + (typeof initialTop === "number" ? initialTop : 0)}]
+    : initialContent;
   // Virtualized screens own the scroll container while sharing the same insets,
   // background and swipe handlers. Never nest their list inside a ScrollView.
   const body = renderScrollContent ? renderScrollContent(scrollContent, children) : scroll ? (
@@ -251,7 +261,7 @@ export function AppFrame({
       ref={scrollRef}
       role="main"
       style={[styles.scroll, scrollProps?.style]}
-      contentContainerStyle={[scrollContent, scrollProps?.contentContainerStyle]}
+      contentContainerStyle={scrollContent}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
@@ -270,7 +280,7 @@ export function AppFrame({
       {...swipeHandlers}
       style={[styles.safe, { backgroundColor: theme.background },
         Platform.OS === "web" && (!scroll || clipOuterScroll) ? ({ overflow: "clip" } as unknown as ViewStyle) : null]}
-      edges={["top", "left", "right"]}
+      edges={underStatus ? ["left", "right"] : ["top", "left", "right"]}
     >
       {Platform.OS === "android" ? <AmbientOrbs /> : (
         <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>

@@ -493,6 +493,7 @@ function Feed({ embedded, initial = "" }: { embedded?: string; initial?: string 
         noPadding
         swipesDisabled={!!panel || search}
         onSwipeRefresh={() => void feed.refetch()}
+        fixedHeaderInFlow
         renderScrollContent={(content) => (
           <View style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: 620 }}>
             {header}

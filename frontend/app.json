@@ -3,7 +3,7 @@
     "name": "Logic Coin",
     "slug": "logic-coin",
     "scheme": "logiccoin",
-    "version": "1.4.12",
+    "version": "1.4.13",
     "orientation": "portrait",
     "icon": "./assets/brand/icon.png",
     "userInterfaceStyle": "automatic",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.kinddevs.logiccoin",
-      "versionCode": 33,
+      "versionCode": 34,
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/brand/adaptive-icon.png"
@@ -82,7 +82,8 @@
           "resizeMode": "contain"
         }
       ],
-      "./plugins/with-chat-read-sync"
+      "./plugins/with-chat-read-sync",
+      "./plugins/with-vector-launcher"
     ],
     "experiments": {
       "typedRoutes": true,
