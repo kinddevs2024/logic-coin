@@ -1,9 +1,10 @@
+import { dailyPlacementCoinPrizes } from "../config/constants.js";
 import { challengeDoublingEnabled } from "../lib/challenge-doubling-policy.js";
-import { TOP_THIRTY_CONTEST_POLICY } from "../lib/top-thirty-contest-plan.js";
+import { TOP_THIRTY_CONTEST_POLICY, NEWCOMER_START, newcomerReserve } from "../lib/top-thirty-contest-plan.js";
 import { randomUUID } from "node:crypto";
-import type { Types } from "mongoose";
+import { connection, type Types } from "mongoose";
 import {
-  DAILY_CHALLENGE_GAME_COUNT,
+  dailyChallengeGameCount,
   DEFAULT_DAILY_PRIZE_MAX_UNITS,
   DEFAULT_DAILY_PRIZE_MIN_UNITS,
   DEFAULT_DAILY_PRIZE_POOL_UNITS,
@@ -12,6 +13,7 @@ import {
 import { env } from "../config/env.js";
 import { currentMonthBounds, dayBoundsInTimeZone, localDayKey } from "../lib/date.js";
 import { ApiError } from "../lib/api-error.js";
+import { ratingLedgerTotals } from "../lib/rating-balance-policy.js";
 import { pickSeededSubset } from "../lib/seeded-random.js";
 import { TOP_TEN_CONTEST_POLICY, newContestPayoutSeed } from "../lib/top-ten-contest-plan.js";
 import { ChallengeAttempt } from "../models/ChallengeAttempt.js";
@@ -35,6 +37,16 @@ export function challengeDayKey(date: Date = new Date()): string {
   return localDayKey(date, env.DEFAULT_TIMEZONE);
 }
 
+export async function selectDailyChallengeGameKeys(dayKey: string, eligibleKeys: readonly string[], selectionSeed: string) {
+  const scheduled = await connection.collection<{ _id: string; gameKey: string }>("daily_challenge_game_overrides")
+    .findOne({ _id: dayKey });
+  const keys = pickSeededSubset(eligibleKeys, dailyChallengeGameCount(dayKey), selectionSeed);
+  if (scheduled && eligibleKeys.includes(scheduled.gameKey) && !keys.includes(scheduled.gameKey)) {
+    keys[keys.length - 1] = scheduled.gameKey;
+  }
+  return keys;
+}
+
 export async function getDailyChallengeSet(dayKey: string = challengeDayKey()) {
   await settleExpiredDailyContests(dayKey);
   return ensureDailyChallengeSet(dayKey);
@@ -44,10 +56,10 @@ export async function getDailyChallengeSet(dayKey: string = challengeDayKey()) {
  * Guarantees that a challenge exists for the requested day so a new one
  * appears every 24 hours without manual publishing.
  *
- * A missing set is auto-created (published, six random eligible games,
+ * A missing set is auto-created (published with the scheduled number of eligible games,
  * default prizes) only for today or past days. Future days are left alone
  * so admins can configure them manually. Returns null when there is
- * nothing to create (future day, or fewer than six eligible games).
+ * nothing to create (future day, or too few eligible games).
  */
 export async function ensureDailyChallengeSet(dayKey: string = challengeDayKey()) {
   const existing = await DailyChallengeSet.findOne({ dayKey });
@@ -57,14 +69,10 @@ export async function ensureDailyChallengeSet(dayKey: string = challengeDayKey()
   const eligibleGames = await Game.find({ enabled: true, challengeEnabled: true })
     .sort({ sortOrder: 1, _id: 1 })
     .lean();
-  if (eligibleGames.length < DAILY_CHALLENGE_GAME_COUNT) return null;
+  if (eligibleGames.length < dailyChallengeGameCount(dayKey)) return null;
 
   const selectionSeed = `auto-daily:${dayKey}:${randomUUID()}`;
-  const pickedKeys = pickSeededSubset(
-    eligibleGames.map((game) => game.key),
-    DAILY_CHALLENGE_GAME_COUNT,
-    selectionSeed
-  );
+  const pickedKeys = await selectDailyChallengeGameKeys(dayKey, eligibleGames.map((game) => game.key), selectionSeed);
   const gamesByKey = new Map(eligibleGames.map((game) => [game.key, game]));
   const gameIds = pickedKeys.map((key) => gamesByKey.get(key)!._id);
   // Automatic challenges share fixed daily boundaries, independent of visits.
@@ -87,7 +95,7 @@ export async function ensureDailyChallengeSet(dayKey: string = challengeDayKey()
         payoutSeed: newContestPayoutSeed(),
         cashPrizeLimitUnits: NEW_CHALLENGE_CASH_LIMIT_UNITS,
         descendingCashPrizes: true,
-        coinPrizeAmounts: [100, 100, 100, 100, 100, 100],
+        coinPrizeAmounts: [0, 0, 0, 0, 0, 0],
         maxAttemptsPerGame: 1,
         oneSecondAttemptLimit: ONE_SECOND_CHALLENGE_ATTEMPT_LIMIT,
         publishedAt,
@@ -95,7 +103,7 @@ export async function ensureDailyChallengeSet(dayKey: string = challengeDayKey()
         publishedBySubject: "auto-daily"
       }
     },
-    { upsert: true, new: true, runValidators: true }
+    { upsert: true, returnDocument: "after", runValidators: true }
   );
   const notification = await NotificationEvent.findOneAndUpdate(
     { eventKey: `daily-challenge-published:${dayKey}` },
@@ -109,11 +117,11 @@ export async function ensureDailyChallengeSet(dayKey: string = challengeDayKey()
           dayKey,
           gameKeys: pickedKeys,
           title: "Новый челлендж доступен",
-          body: "Шесть новых игр уже ждут вас в Logic Coin."
+          body: `Новых игр сегодня: ${dailyChallengeGameCount(dayKey)}. Откройте Logic Coin, чтобы сыграть.`
         }
       }
     },
-    { upsert: true, new: true, runValidators: true }
+    { upsert: true, returnDocument: "after", runValidators: true }
   );
   if (notification.status === "queued") await dispatchNotificationEvent(notification._id);
   return set;
@@ -190,7 +198,7 @@ export async function getTodayChallengeOverview(userId: Types.ObjectId, account?
           "metadata.dayKey": dayKey
         }
       },
-      { $group: { _id: null, total: { $sum: "$amount" } } }
+      ...ratingLedgerTotals(dayKey)
     ])
   ]);
 
@@ -241,13 +249,14 @@ export async function getTodayChallengeOverview(userId: Types.ObjectId, account?
       firstGameKey: items[0]?.key ?? null,
       gameDoubled: items[0]?.state.doubled ?? false,
       dayDoubled: Boolean(dayDoubleEntry),
-      dayEligible: challengeDoublingEnabled(dayKey) && items.length === DAILY_CHALLENGE_GAME_COUNT && completedCount === items.length
+      dayEligible: challengeDoublingEnabled(dayKey) && items.length === dailyChallengeGameCount(dayKey) && completedCount === items.length
     },
     prizes: {
       cashMinUnits: set.cashPrizeMinUnits,
       cashMaxUnits: set.cashPrizeMaxUnits,
+      newcomerPoolUnits: dayKey >= NEWCOMER_START && set.payoutPolicy === TOP_THIRTY_CONTEST_POLICY ? newcomerReserve(set.prizePoolUnits) : 0,
       poolUnits: set.prizePoolUnits
-      ,coinPrizeAmounts: set.coinPrizeAmounts ?? [0, 0, 0, 0, 0, 0]
+      ,coinPrizeAmounts:  [0, 0, 0, 0, 0, 0]
     }
   };
 }

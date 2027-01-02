@@ -1,3 +1,4 @@
+import { ChallengeNext } from "@/components/challenge-next";
 import {focusRef} from '@/components/petpal';
 import { ProfileButton } from "@/components/account-controls";
 import {Pet, useStep, stepTo, tour, restore, owner} from '@/components/petpal';
@@ -73,6 +74,10 @@ function AvailableChallengesScreen() {
 
       <Animated.View entering={FadeIn.duration(350)}>
         <ChallengeProgress today={today} />
+        {!stage && today?.available && !isLoading && (
+          <ChallengeNext today={today} busy={!!pendingGameKey}
+            play={gameKey => router.push({pathname:"/play/[gameKey]", params:{gameKey,mode:"challenge"}} as never)} />
+        )}
       </Animated.View>
 
 

@@ -9,11 +9,11 @@ import { useAppTheme } from "@/hooks/use-app-theme";
 export function PinInput({
   value,
   onChangeValue,
-  length = 6,
+  length = 6, autoFocus = false, editable = true,
 }: {
   value: string;
   onChangeValue: (value: string) => void;
-  length?: number;
+  length?: number; autoFocus?: boolean; editable?: boolean;
 }) {
   const { copyText, copyContent } = useUiCopy();
   const theme = useAppTheme();
@@ -22,7 +22,8 @@ export function PinInput({
   const activeIndex = Math.min(value.length, length - 1);
 
   const updateCode = (text: string) => {
-    onChangeValue(text.replace(/\D/g, "").slice(0, length));
+    const digits = text.replace(/\D/g, "");
+    if (digits.length <= length) onChangeValue(digits);
   };
 
   return (
@@ -41,7 +42,9 @@ export function PinInput({
         keyboardType="number-pad"
         textContentType="oneTimeCode"
         autoComplete="one-time-code"
-        maxLength={length}
+        autoFocus={autoFocus}
+        editable={editable}
+        maxLength={autoFocus ? undefined : length}
         caretHidden
         style={styles.hiddenInput}
       />

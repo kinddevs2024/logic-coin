@@ -190,6 +190,7 @@ export type ChallengeDoublingInfo = {
 };
 
 export type DailyPrizeConfig = {
+  newcomerPoolUnits?: number;
   cashMinUnits: number;
   cashMaxUnits: number;
   poolUnits: number;

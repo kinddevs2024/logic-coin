@@ -3,7 +3,7 @@ import { useUiCopy } from "@/components/localized-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMutation } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Pressable, StyleSheet } from "react-native";
 
 import { AuthScaffold } from "@/components/auth-scaffold";
@@ -34,14 +34,21 @@ export default function VerifyScreen() {
   const [cooldown, setCooldown] = useState(() => Math.max(0, Number(params.cooldown ?? 60) || 0));
   const [sendsRemaining, setSendsRemaining] = useState(() => Math.max(0, Number(params.sends ?? 2) || 0));
 
+  const locked = useRef(false);
+  const [deadline, setDeadline] = useState(() => Date.now() + cooldown * 1000);
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setInterval(() => setCooldown((current) => Math.max(0, current - 1)), 1_000);
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setCooldown(left);
+      if (!left) clearInterval(timer);
+    };
+    const timer = setInterval(tick, 500);
+    tick();
     return () => clearInterval(timer);
-  }, [cooldown]);
+  }, [deadline]);
 
   const verify = useMutation({
-    mutationFn: () => {
+    mutationFn: (code: string) => {
       if (!registrationToken) throw new Error(t("auth.invalid"));
       return authApi.verifyEmailCode({
         email,
@@ -51,22 +58,48 @@ export default function VerifyScreen() {
     },
     onSuccess: (result) => {
       setPendingRegistrationToken(null);
-      completeSignIn(result);
+      return completeSignIn(result);
+    },
+    onError: error => {
+      locked.current = false;
+      if (error instanceof ApiError && error.code === "invalid_otp") setCode("");
     },
   });
 
   const resend = useMutation({
     mutationFn: () => authApi.resendCode(email),
+    onSettled: () => { locked.current = false; },
+    onError: error => {
+      if (!(error instanceof ApiError)) return;
+      if (error.code === "otp_daily_limit") setSendsRemaining(0);
+      const seconds = Number((error.details as { retryAfterSeconds?: number } | undefined)?.retryAfterSeconds);
+      if (seconds > 0 && Number.isFinite(seconds)) setDeadline(Date.now() + seconds * 1000);
+    },
     onSuccess: (result) => {
       setCode("");
       verify.reset();
-      setCooldown(result.verification?.resendAvailableInSeconds ?? 60);
+      setDeadline(Date.now() + (result.verification?.resendAvailableInSeconds ?? 60) * 1000);
       setSendsRemaining(result.verification?.sendsRemaining ?? Math.max(0, sendsRemaining - 1));
     },
   });
   const verifyErrorCode = verify.error instanceof ApiError ? verify.error.code : undefined;
   const shouldRestart = !registrationToken || verifyErrorCode === "invalid_email_flow";
 
+  const submit = (value: string) => {
+    if (locked.current || shouldRestart || value.length !== 6) return;
+    locked.current = true;
+    verify.mutate(value);
+  };
+  const errorCode = verifyErrorCode ?? (resend.error instanceof ApiError ? resend.error.code : undefined);
+  const codeMessage = errorCode === "otp_expired" || errorCode === "otp_attempts_exceeded"
+    ? {ru:"Этот код больше не действует. Запросите новый.",en:"This code is no longer valid. Request another one.",uz:"Kod endi amal qilmaydi. Yangisini so‘rang."}[language]
+    : undefined;
+  const busy = verify.isPending || resend.isPending;
+  const hint = {
+    ru: ["Введите 6 цифр или вставьте код. Нет письма? Проверьте «Спам».", "Лимит писем исчерпан", "Повторить через", "Осталось", "Код неверный. Попробуйте ещё раз."],
+    uz: ["6 raqamni kiriting yoki kodni joylang. Xat kelmadimi? Spamni tekshiring.", "Xatlar limiti tugadi", "Qayta yuborish", "Qoldi", "Kod noto‘g‘ri. Qayta urinib ko‘ring."],
+    en: ["Type or paste the 6 digits. No email? Check your spam folder.", "Email limit reached", "Resend in", "Remaining", "Incorrect code. Try again."],
+  }[language];
   return (
     <AuthScaffold
       title={t("auth.verifyTitle")}
@@ -85,16 +118,24 @@ export default function VerifyScreen() {
     >
       <PinInput
         value={code}
-        onChangeValue={setCode}
+        autoFocus
+        editable={!busy && !shouldRestart}
+        onChangeValue={value => {
+          if (locked.current) return;
+          setCode(value);
+          verify.reset();
+          submit(value);
+        }}
         length={6}
       />
+      <AppText muted variant="caption" style={{textAlign:"center"}}>{hint[0]}</AppText>
       {verify.error ? (
         <AppText
           variant="caption"
           color={String(theme.danger)}
           style={{ textAlign: "center" }}
         >
-          {copyContent(verify.error.message || t("auth.invalid"))}
+          {verifyErrorCode === "invalid_otp" ? hint[4] : codeMessage ?? copyContent(verify.error.message || t("auth.invalid"))}
         </AppText>
       ) : null}
       {shouldRestart ? <AppButton onPress={() => router.replace({ pathname: "/login", params: {
@@ -103,8 +144,8 @@ export default function VerifyScreen() {
       } })}>
         {({ ru: "Запросить новый код", uz: "Yangi kod so‘rash", en: "Request a new code" })[language]}
       </AppButton> : <AppButton
-        onPress={() => verify.mutate()}
-        disabled={code.length !== 6}
+        onPress={() => submit(code)}
+        disabled={busy || code.length !== 6}
         loading={verify.isPending}
         icon="checkmark-circle-outline"
         glow
@@ -112,19 +153,17 @@ export default function VerifyScreen() {
         {copyContent(t("auth.verify"))}
       </AppButton>}
       <Pressable
-        onPress={() => resend.mutate()}
-        disabled={resend.isPending || shouldRestart || cooldown > 0 || sendsRemaining <= 0}
+        onPress={() => { if (!locked.current) { locked.current = true; resend.mutate(); } }}
+        disabled={busy || shouldRestart || cooldown > 0 || sendsRemaining <= 0}
         style={[styles.resend, (cooldown > 0 || sendsRemaining <= 0) && styles.resendDisabled]}
       >
         <AppText variant="label" color={String(theme.primary)}>
-          {copyContent(sendsRemaining <= 0
-            ? "Лимит писем исчерпан"
-            : cooldown > 0
-              ? `Отправить через 00:${String(cooldown).padStart(2, "0")} · осталось ${sendsRemaining}`
-              : `${t("auth.resend")} · осталось ${sendsRemaining}`)}
+          {sendsRemaining <= 0 ? hint[1] : (cooldown > 0
+            ? hint[2] + " " + Math.floor(cooldown / 60) + ":" + String(cooldown % 60).padStart(2,"0")
+            : t("auth.resend")) + " · " + hint[3] + " " + sendsRemaining}
         </AppText>
       </Pressable>
-      {resend.error ? (
+      {resend.error && !(resend.error instanceof ApiError && ["otp_cooldown", "otp_daily_limit"].includes(resend.error.code ?? "")) ? (
         <AppText variant="caption" color={String(theme.danger)} style={{ textAlign: "center" }}>
           {copyContent(resend.error.message)}
         </AppText>

@@ -1,7 +1,11 @@
+import { addDays, dayBoundsInTimeZone } from "../lib/date.js";
+import { env } from "../config/env.js";
+import { NEWCOMER_START, TOP_THIRTY_CONTEST_POLICY } from "../lib/top-thirty-contest-plan.js";
 import mongoose, { Types } from "mongoose";
 import {
-  CONTEST_CONSOLATION_COINS,
-  DAILY_CHALLENGE_GAME_COUNT,
+  canReceiveContestGiftCoins,
+  dailyChallengeGameCount,
+  CONTEST_COIN_TIERS_START_DAY,
   CONTEST_STANDARD_CASE_KIND,
 } from "../config/constants.js";
 import { ApiError } from "../lib/api-error.js";
@@ -9,6 +13,7 @@ import { listAvatarUrl } from "../lib/list-avatar.js";
 import {
   buildContestGiftBundle,
   buildContestRandomReward,
+  rankedContestCoinGift,
   type ContestStandingInput
 } from "../lib/contest.js";
 import { ChallengeAttempt } from "../models/ChallengeAttempt.js";
@@ -16,6 +21,7 @@ import { contestPrizePlan } from "../lib/manual-contest-prizes.js";
 import { CoinLedgerEntry } from "../models/CoinLedgerEntry.js";
 import { DailyChallengeSet } from "../models/DailyChallengeSet.js";
 import { DailyContestResult } from "../models/DailyContestResult.js";
+import { GiftItem } from "../models/GiftItem.js";
 import { DailyContestSettlement } from "../models/DailyContestSettlement.js";
 import { NotificationEvent } from "../models/NotificationEvent.js";
 import { User } from "../models/User.js";
@@ -26,16 +32,29 @@ import {
 } from "./referral.service.js";
 import { creditReward } from "./wallet.service.js";
 import { dispatchNotificationEvent } from "./notification.service.js";
+import { ratingLedgerTotals, RATING_BALANCE_START } from "../lib/rating-balance-policy.js";
 
-export async function collectContestStandings(dayKey: string, policySet?: { payoutPolicy?: string | null; gameIds: Types.ObjectId[] }): Promise<ContestStandingInput[]> {
+export async function collectContestStandings(
+  dayKey: string,
+  policySet?: { payoutPolicy?: string | null; gameIds: Types.ObjectId[] },
+  snapshot?: { cutoff: Date }
+): Promise<ContestStandingInput[]> {
   const attempts = await ChallengeAttempt.find({
     dayKey,
     mode: "challenge",
-    status: "completed"
+    ...(snapshot ? { $or: [
+      { completedAt: { $lt: snapshot.cutoff } },
+      { "metadata.firstCompletedAt": { $lt: snapshot.cutoff } }
+    ] } : dayKey >= RATING_BALANCE_START
+      ? { $or: [
+        { status: "completed" },
+        { status: "started", "metadata.replayCount": { $gt: 0 } },
+        { status: "started", "metadata.adReplayCount": { $gt: 0 } }
+      ] }
+      : { status: "completed" })
     ,...(policySet?.payoutPolicy?.startsWith("all-six-percent-v") ? { gameId: { $in: policySet.gameIds } } : {})
   })
-    .select("userId gameId completedAt")
-    .lean();
+    .select(snapshot ? "userId gameId completedAt metadata.firstCompletedAt" : "userId gameId completedAt").lean();
 
   const byUser = new Map<
     string,
@@ -49,12 +68,15 @@ export async function collectContestStandings(dayKey: string, policySet?: { payo
       userId: attempt.userId
     };
     current.gameIds.add(attempt.gameId.toString());
-    if (attempt.completedAt && (!current.finishedAt || attempt.completedAt > current.finishedAt)) {
-      current.finishedAt = attempt.completedAt;
+    const completedAt = snapshot && (!attempt.completedAt || attempt.completedAt >= snapshot.cutoff)
+      ? attempt.metadata?.firstCompletedAt as Date | undefined
+      : attempt.completedAt;
+    if (completedAt && (!current.finishedAt || completedAt > current.finishedAt)) {
+      current.finishedAt = completedAt;
     }
     byUser.set(key, current);
   }
-  const adRewards = await ChallengeAdReward.find({ dayKey }).lean();
+  const adRewards = await ChallengeAdReward.find({ dayKey, ...(snapshot ? { createdAt: { $lt: snapshot.cutoff } } : {}) }).lean();
   const bonusTotals = new Map<string, number>();
   for (const reward of adRewards) {
     const key = reward.userId.toString();
@@ -65,25 +87,47 @@ export async function collectContestStandings(dayKey: string, policySet?: { payo
   }
   if (byUser.size === 0) return [];
 
-  const totals = await CoinLedgerEntry.aggregate<{ _id: Types.ObjectId; totalCoins: number }>([
+  const totals = await CoinLedgerEntry.aggregate<{ _id: Types.ObjectId; total: number }>([
     {
       $match: {
         userId: { $in: [...byUser.values()].map((value) => value.userId) },
         type: "challenge_coin_reward",
-        "metadata.dayKey": dayKey
+        "metadata.dayKey": dayKey,
+        ...(snapshot ? { createdAt: { $lt: snapshot.cutoff } } : {})
       }
     },
-    { $group: { _id: "$userId", totalCoins: { $sum: "$amount" } } }
+    ...ratingLedgerTotals(dayKey)
   ]);
-  const totalsByUser = new Map(totals.map((entry) => [entry._id.toString(), entry.totalCoins]));
+  const totalsByUser = new Map(totals.map(entry => [String(entry._id), entry.total]));
 
+  const eligible = new Set<string>();
+  if (dayKey >= NEWCOMER_START && policySet?.payoutPolicy === TOP_THIRTY_CONTEST_POLICY && policySet.gameIds.length) {
+    const candidates = [...byUser.values()].filter(row =>
+      policySet.gameIds.every(id => row.gameIds.has(String(id)))).map(row => row.userId);
+    if (candidates.length) {
+      const createdAt = {
+        $gte: dayBoundsInTimeZone(addDays(dayKey, -6), env.DEFAULT_TIMEZONE).from,
+        $lt: dayBoundsInTimeZone(dayKey, env.DEFAULT_TIMEZONE).to
+      };
+      const newcomers = await User.find({ _id: { $in: candidates }, role: "user", createdAt }).select("_id").lean();
+      if (newcomers.length) {
+        const prior = await DailyContestResult.distinct("userId", {
+          userId: { $in: newcomers.map(user => user._id) }, dayKey: { $lt: dayKey },
+          rewardType: "cash", cashUnits: { $gt: 0 }
+        });
+        const paid = new Set(prior.map(String));
+        for (const user of newcomers) if (!paid.has(String(user._id))) eligible.add(String(user._id));
+      }
+    }
+  }
   return [...byUser.entries()].map(([userId, value]) => ({
+    ...(eligible.has(userId) ? { newcomer: true } : {}),
     userId,
     totalCoins: (totalsByUser.get(userId) ?? 0) + (bonusTotals.get(userId) ?? 0),
     // Administrators can replace games during a day; historical attempts
-    // may then contain more distinct IDs than the six published slots.
+    // may then contain more distinct IDs than the published slots.
     // Keep all earned coins, but never persist an impossible game count.
-    completedGamesCount: Math.min(value.gameIds.size, DAILY_CHALLENGE_GAME_COUNT),
+    completedGamesCount: Math.min(value.gameIds.size, policySet?.gameIds.length ?? dailyChallengeGameCount(dayKey)),
     finishedAt: value.finishedAt?.toISOString() ?? null
   }));
 }
@@ -104,7 +148,7 @@ async function claimSettlement(dayKey: string) {
   const claimed = await DailyContestSettlement.findOneAndUpdate(
     { dayKey, status: { $in: ["pending", "failed"] } },
     { $set: { status: "settling" }, $unset: { failureReason: 1 } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!claimed) {
     const current = await DailyContestSettlement.findOne({ dayKey });
@@ -139,7 +183,7 @@ export async function settleDailyContest(dayKey: string) {
     // A concurrent manual/budget save either completes first or is rejected.
     const payoutSet = await DailyChallengeSet.findOneAndUpdate(
       { _id: set._id, status: "published", prizesLocked: { $ne: true } },
-      { $set: { prizesLocked: true } }, { new: true }
+      { $set: { prizesLocked: true } }, { returnDocument: "after" }
     ).lean();
     if (!payoutSet) throw new ApiError(409, "prizes_locked", "План призов недоступен для расчёта.");
     ownsPrizeLock = true;
@@ -150,14 +194,6 @@ export async function settleDailyContest(dayKey: string) {
       for (const standing of ranked) {
         const userId = new Types.ObjectId(standing.userId);
         const cashUnits = standing.cashUnits;
-        const box =
-          standing.rewardType === "box"
-            ? buildContestGiftBundle(dayKey, standing.userId)
-            : undefined;
-        const random =
-          standing.rewardType === "random"
-            ? buildContestRandomReward(dayKey, standing.userId)
-            : undefined;
         const [result] = await DailyContestResult.create(
           [
             {
@@ -169,28 +205,8 @@ export async function settleDailyContest(dayKey: string) {
               rewardType: standing.rewardType,
               ...(standing.rewardType === "cash" ? { cashUnits } : {}),
               ...(payoutSet.payoutPolicy?.startsWith("all-six-percent-v") ? { cashMicros: Math.round(cashUnits * 10_000) } : {}),
-              coinAmount: payoutSet.coinPrizeAmounts?.[standing.rank - 1] ?? 0,
-              ...(standing.rewardType === "box"
-                ? {
-                    caseKind: CONTEST_STANDARD_CASE_KIND,
-                    coinAmount: box!.coinAmount,
-                    replayCount: box!.replayCount,
-                    extraTimeSeconds: box!.extraTimeSeconds
-                  }
-                : {}),
-              ...(standing.rewardType === "random"
-                ? {
-                    caseKind: "randomizer",
-                    giftKind: random!.kind,
-                    coinAmount: random!.coinAmount,
-                    replayCount: random!.replayCount,
-                    extraTimeSeconds: random!.extraTimeSeconds
-                  }
-                : {}),
-              ...(standing.rewardType === "coins"
-                ? { coinAmount: CONTEST_CONSOLATION_COINS }
-                : {}),
-              claimStatus: "pending",
+              coinAmount: 0,
+              claimStatus: standing.rewardType === "cash" && cashUnits > 0 ? "pending" : "claimed",
               settledAt
             }
           ],
@@ -209,9 +225,9 @@ export async function settleDailyContest(dayKey: string) {
             status: "settled",
             participantCount: bands.participantCount,
             cashWinnersCount: bands.cashWinners,
-            caseWinnersCount: bands.caseWinners,
-            randomWinnersCount: bands.randomWinners,
-            coinWinnersCount: bands.coinWinners,
+            caseWinnersCount: 0,
+            randomWinnersCount: 0,
+            coinWinnersCount: 0,
             prizePoolUnits: payoutSet.prizePoolUnits,
             cashDistributedUnits,
             settledAt
@@ -254,11 +270,11 @@ export async function settleDailyContest(dayKey: string) {
         payload: {
           dayKey,
           title: "Итоги челленджа готовы",
-          body: "Челлендж завершён. Откройте Logic Coin: ваш результат и приз уже готовы."
+          body: "Челлендж завершён. Ваш результат уже доступен в Logic Coin."
         }
       }
     },
-    { new: true, upsert: true }
+    { returnDocument: "after", upsert: true }
   );
   if (notificationEvent.status === "queued") {
     await dispatchNotificationEvent(notificationEvent._id);
@@ -358,7 +374,7 @@ async function contestStandings(dayKey: string) {
 }
 
 export async function getPendingContestReward(userId: Types.ObjectId) {
-  const result = (await DailyContestResult.findOne({ userId, claimStatus: "pending" })
+  const result = (await DailyContestResult.findOne({ userId, rewardType: "cash", cashUnits: { $gt: 0 }, claimStatus: "pending" })
     .sort({ settledAt: -1 })
     .lean()) as ContestResultLean | null;
   if (!result) return null;
@@ -377,9 +393,9 @@ export async function claimContestReward(resultId: string, userId: Types.ObjectI
   try {
     await session.withTransaction(async () => {
       const result = (await DailyContestResult.findOneAndUpdate(
-        { _id: resultId, userId, claimStatus: "pending" },
+        { _id: resultId, userId, rewardType: "cash", cashUnits: { $gt: 0 }, claimStatus: "pending" },
         { $set: { claimStatus: "claiming" } },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean()) as ContestResultLean | null;
       if (!result) {
         const existing = await DailyContestResult.findOne({ _id: resultId, userId })
@@ -393,48 +409,6 @@ export async function claimContestReward(resultId: string, userId: Types.ObjectI
       }
 
       const sourceId = `contest-claim:${result.dayKey}:${userId.toString()}`;
-      const grantNextChallengeCoins = async (amount: number, suffix: string) => {
-        if (amount <= 0) return;
-        await grantGift(
-          {
-            userId,
-            kind: "coin",
-            coinAmount: amount,
-            activationMode: "next_challenge",
-            sourceDayKey: result.dayKey,
-            sourceId: `${sourceId}:${suffix}`,
-            description: `${amount} coin на следующий челлендж`
-          },
-          session
-        );
-      };
-      const grantTime = async (seconds: number, suffix: string) => {
-        if (seconds <= 0) return;
-        await grantGift(
-          {
-            userId,
-            kind: "extra_time",
-            amountSeconds: seconds,
-            sourceId: `${sourceId}:${suffix}`,
-            description: `Продление времени +${seconds} секунд`
-          },
-          session
-        );
-      };
-      const grantReplay = async (count: number, suffix: string) => {
-        if (count <= 0) return;
-        await grantGift(
-          {
-            userId,
-            kind: "replay",
-            replayCount: count,
-            sourceId: `${sourceId}:${suffix}`,
-            description: `Повторное прохождение ×${count}`
-          },
-          session
-        );
-      };
-
       if (result.rewardType === "cash") {
         const amount = result.cashUnits ?? 0;
         await creditReward(
@@ -453,29 +427,13 @@ export async function claimContestReward(resultId: string, userId: Types.ObjectI
           { winnerUserId: userId, winnerPrizeUnits: amount, dayKey: result.dayKey, sourceId },
           session
         );
-        await grantNextChallengeCoins(result.coinAmount ?? 0, "configured-coins");
-      } else if (result.rewardType === "box") {
-        await grantNextChallengeCoins(result.coinAmount ?? 0, "box-coins");
-        await grantReplay(result.replayCount ?? 0, "box-replay");
-        await grantTime(result.extraTimeSeconds ?? 0, "box-time");
-      } else if (result.rewardType === "random") {
-        if (result.giftKind === "hint") await grantGift({ userId, kind: "hint", sourceId: `${sourceId}:random-hint`, sourceDayKey: result.dayKey, description: "Подсказка для игры: открыть одну букву" }, session);
-        if (result.giftKind === "coin") await grantNextChallengeCoins(result.coinAmount ?? 0, "random-coins");
-        if (result.giftKind === "replay") await grantReplay(result.replayCount ?? 0, "random-replay");
-        if (result.giftKind === "extra_time") {
-          await grantTime(result.extraTimeSeconds ?? 0, "random-time");
-        }
-      } else if (result.rewardType === "coins") {
-        await grantNextChallengeCoins(result.coinAmount ?? 0, "coins");
-      } else {
-        throw new ApiError(409, "legacy_reward_already_delivered", "Legacy reward was already delivered");
       }
 
       const claimedAt = new Date();
       const updated = (await DailyContestResult.findOneAndUpdate(
         { _id: result._id, claimStatus: "claiming" },
         { $set: { claimStatus: "claimed", claimedAt } },
-        { new: true, session }
+        { returnDocument: "after", session }
       ).lean()) as ContestResultLean | null;
       if (!updated) throw new ApiError(409, "contest_reward_unavailable", "Contest reward changed");
       claimed = updated;

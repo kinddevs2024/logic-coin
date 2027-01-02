@@ -1,4 +1,14 @@
 import { createHash } from "node:crypto";
+import { CONTEST_COIN_TIERS_TOP_RANK } from "../config/constants.js";
+
+export function rankedContestCoinGift(rank: number, participantCount: number): number {
+  if (rank <= CONTEST_COIN_TIERS_TOP_RANK || rank > participantCount) return 0;
+  const position = rank - CONTEST_COIN_TIERS_TOP_RANK;
+  const eligibleCount = participantCount - CONTEST_COIN_TIERS_TOP_RANK;
+  if (position <= Math.ceil(eligibleCount / 3)) return 100;
+  if (position <= Math.ceil(eligibleCount * 2 / 3)) return 300;
+  return 600;
+}
 
 export type ContestRewardType = "cash" | "box" | "random" | "coins";
 export type ContestGiftKind = "extra_time" | "replay" | "coin" | "hint";
@@ -21,6 +31,7 @@ export interface ContestBands {
 }
 
 export interface ContestStandingInput {
+  newcomer?: boolean;
   userId: string;
   totalCoins: number;
   completedGamesCount: number;
@@ -94,7 +105,7 @@ function seededIndex(seed: string, length: number): number {
 }
 
 export function buildContestGiftBundle(dayKey: string, userId: string) {
-  const coinSteps = Array.from({ length: 11 }, (_, index) => 500 + index * 100);
+  const coinSteps = [100, 200, 300, 400];
   const timeOptions = [15, 30, 45, 60] as const;
   return {
     coinAmount: coinSteps[seededIndex(`${dayKey}:${userId}:box:coins`, coinSteps.length)]!,
